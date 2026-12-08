@@ -24,6 +24,7 @@ from datetime import datetime, timezone, timedelta, date
 
 import horas_service
 import psoffice_service
+import acessos_service
 
 # Fuso Horário de Brasília (UTC-3) conforme diretriz global do projeto
 TZ_BR = timezone(timedelta(hours=-3))
@@ -291,6 +292,10 @@ def init_sqlserver_tables(conn):
         horas_service.init_horas_sqlserver_tables(conn)
     except Exception as e_hs:
         log_event(f"[SQL] Aviso ao verificar tabelas de horas/despesas: {e_hs}")
+    try:
+        acessos_service.init_acessos_sqlserver_tables(conn)
+    except Exception as e_ac:
+        log_event(f"[SQL] Aviso ao verificar tabela tb_acessos_projetos: {e_ac}")
 
 def init_sqlite_fallback():
     """Garante funcionamento 100% stand-alone mesmo sem SQL Server ativo."""
@@ -368,6 +373,10 @@ def init_sqlite_fallback():
     conn.close()
     try:
         horas_service.init_horas_sqlite_tables(SQLITE_FALLBACK_FILE)
+    except Exception:
+        pass
+    try:
+        acessos_service.init_acessos_sqlite_tables(SQLITE_FALLBACK_FILE, include_observacoes=True)
     except Exception:
         pass
 
@@ -453,6 +462,13 @@ def sync_with_cloud(verbose=False):
             log_event(f"[SYNC] Aviso ao coletar horas/despesas locais: {e_sync_h}")
             local_clientes, local_apontamentos, local_despesas, local_fechamento = [], [], [], []
 
+        # Acessos & Projetos (envia SOMENTE nome e enderecos; observacoes ficam estritamente locais)
+        try:
+            local_acessos_cloud = acessos_service.listar_acessos_para_sync_cloud(conn, use_sql)
+        except Exception as e_sync_ac:
+            log_event(f"[SYNC] Aviso ao coletar acessos locais: {e_sync_ac}")
+            local_acessos_cloud = []
+
         payload = {
             "client_id": "windows-desktop-baseforte",
             "tarefas": all_local_tarefas,
@@ -465,7 +481,8 @@ def sync_with_cloud(verbose=False):
             "clientes": local_clientes,
             "apontamentos": local_apontamentos,
             "despesas": local_despesas,
-            "fechamento": local_fechamento
+            "fechamento": local_fechamento,
+            "acessos": local_acessos_cloud
         }
 
         # Despacha para Nuvem
@@ -1012,6 +1029,22 @@ class DesktopRequestHandler(http.server.SimpleHTTPRequestHandler):
             conn.close()
             self._send_json(rows)
 
+        elif clean_path == '/api/acessos':
+            conn = get_db_connection()
+            use_sql = True if conn else False
+            if not conn:
+                conn = sqlite3.connect(SQLITE_FALLBACK_FILE)
+            try:
+                if use_sql:
+                    acessos_service.init_acessos_sqlserver_tables(conn)
+                else:
+                    acessos_service.init_acessos_sqlite_tables(SQLITE_FALLBACK_FILE, include_observacoes=True)
+                self._send_json(acessos_service.listar_acessos(conn, use_sql, include_observacoes=True))
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            finally:
+                conn.close()
+
         elif clean_path == '/api/dominios':
             conn = get_db_connection()
             if not conn: conn = sqlite3.connect(SQLITE_FALLBACK_FILE)
@@ -1401,6 +1434,79 @@ class DesktopRequestHandler(http.server.SimpleHTTPRequestHandler):
                 cur.execute(f"DELETE FROM {tbl} WHERE id = ?;", (int(data.get('id')),))
                 conn.commit()
                 self._send_json({"success": True})
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/acessos/criar':
+            try:
+                if use_sql:
+                    acessos_service.init_acessos_sqlserver_tables(conn)
+                else:
+                    acessos_service.init_acessos_sqlite_tables(SQLITE_FALLBACK_FILE, include_observacoes=True)
+                res_obj, code = acessos_service.criar_projeto_acesso(
+                    conn, use_sql,
+                    nome_raw=data.get('nome') or data.get('name') or '',
+                    prefixo=data.get('prefixo') or data.get('prefix') or '',
+                    criar_pasta=bool(data.get('criar_pasta', True)),
+                    links=data.get('links') or []
+                )
+                self._send_json(res_obj, code)
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/acessos/links':
+            try:
+                res_obj, code = acessos_service.salvar_links_projeto(
+                    conn, use_sql,
+                    nome=data.get('nome') or data.get('name') or '',
+                    links=data.get('links') or []
+                )
+                self._send_json(res_obj, code)
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/acessos/notas':
+            try:
+                res_obj, code = acessos_service.salvar_observacao_projeto(
+                    conn, use_sql,
+                    nome=data.get('nome') or data.get('key') or '',
+                    texto=data.get('texto') if 'texto' in data else data.get('text', '')
+                )
+                self._send_json(res_obj, code)
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/acessos/abrir-pasta':
+            conn.close()
+            try:
+                res_obj, code = acessos_service.abrir_pasta_projeto(data.get('dir') or data.get('dir_relativo') or '')
+                self._send_json(res_obj, code)
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+
+        elif clean_path == '/api/acessos/executar':
+            conn.close()
+            try:
+                res_obj, code = acessos_service.executar_alvo_local(data.get('url') or data.get('path') or '')
+                self._send_json(res_obj, code)
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+
+        elif clean_path == '/api/acessos/excluir':
+            try:
+                res_obj, code = acessos_service.excluir_projeto_acesso(
+                    conn, use_sql,
+                    nome=data.get('nome') or data.get('name') or ''
+                )
+                self._send_json(res_obj, code)
             except Exception as e:
                 self._send_json({"success": False, "error": str(e)}, 500)
             finally:

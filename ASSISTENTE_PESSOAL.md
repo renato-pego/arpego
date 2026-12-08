@@ -131,7 +131,12 @@ flowchart TD
 - **Módulos Integrados:**
   - `horas_service.py`: CRUD de Clientes, Apontamentos (anti-duplicidade), Despesas, Grelha Mês Corrente (Estilo Excel com feriados SP/BR), Banco de Horas & Fechamento Mensal (14 colunas + NF + Imposto 6%) e configurações (`config_horas.json`).
   - `psoffice_service.py`: Automação Playwright em Python (usando Edge/Chrome nativo, sem `node_modules` no OneDrive) para abertura do portal, teste de login e sincronização/reconciliação bidirecional com o PSOffice.
-- **Segunda Onda Concluída (07/12/2026):** Cloud/Mobile PWA (`app.py`, `painel.html`, `sw.js` v11) agora inclui as abas **⏱️ Horas**, **💸 Despesas** e **🏛️ Banco de Horas** com cache local (0ms), fila offline (`arpego_horas_offline_queue`) e sincronização bidirecional completa (`ASSISTPE` Desktop ⇄ `assistpe.db` Render ⇄ PWA Celular) na rota `POST /api/sync`. Opção de comando por voz removida das interfaces Desktop e Mobile (08/12/2026).
+- **Segunda Onda Concluída (07/12/2026):** Cloud/Mobile PWA (`app.py`, `painel.html`, `sw.js` v12) agora inclui as abas **⏱️ Horas**, **💸 Despesas**, **🏛️ Banco de Horas** e **🔗 Endereços** (somente consulta) com cache local (0ms), fila offline (`arpego_horas_offline_queue`) e sincronização na rota `POST /api/sync`. Opção de comando por voz removida das interfaces Desktop e Mobile (08/12/2026).
+
+### 3.9. Módulo Unificado de Acessos & Projetos de Clientes (ex-`ClienteIndex`)
+- **Absorção do `ClienteIndex` (`C:\Protheus`, porta `8765`):** Integrado diretamente ao **ARPego Desktop** (`acessos_service.py`, aba **🔗 Acessos** em `painel_desktop.html`) sobre a tabela `tb_acessos_projetos` no `ASSISTPE`, dispensando o servidor PowerShell separado na porta `8765`.
+- **Desktop Completo:** Filtro instantâneo, cadastro de novos projetos com criação automática de pasta em `C:\Protheus\`, botão `📁 Pasta` (Explorer), edição inline de links, abertura de URLs, execução segura de scripts locais (`.cmd`/`.bat` dentro de `C:\Protheus\`) e campo `Observações` com auto-save **estritamente local** no `ASSISTPE`.
+- **Mobile / Cloud Somente Consulta (`🔗 Endereços`):** Sincroniza unidirecionalmente (`ASSISTPE` → Render) **apenas** os nomes dos projetos e a lista de endereços em texto puro para consulta e cópia rápida (offline-first). As `Observações` e caminhos de pasta local **nunca** trafegam para a nuvem nem existem na tabela SQLite do Render.
 
 ---
 
@@ -153,6 +158,7 @@ flowchart TD
 - **`ApontamentosHoras`** *(unificada no `ASSISTPE`)*: `Id`, `ClienteId`, `DataApontamento`, `HoraInicio`, `HoraFim`, `HorasTrabalhadas`, `Projeto`, `DescricaoTarefa`, `StatusPsoffice`, `Ano`, `DataCadastro`.
 - **`Despesas`** *(unificada no `ASSISTPE`)*: `Id`, `ClienteId`, `DataDespesa`, `Valor`, `Projeto`, `Descricao`, `StatusPsoffice`, `Ano`, `DataCadastro`.
 - **`FechamentoMensal`** *(unificada no `ASSISTPE`)*: `Id`, `Ano`, `Mes`, `HorasUteis`, `HorasTrabalhadas`, `NumeroNF`, `ValorHoras`, `Despesas`, `ValorTotalNF`, `ValorHoraBase`, `Adiantamento`, `AliquotaImposto`, `DataCadastro`.
+- **`tb_acessos_projetos`** *(ex-`ClienteIndex`)*: `id`, `nome`, `dir_relativo` *(somente Desktop)*, `links_json`, `observacoes` *(somente Desktop — nunca sincronizada)*, `ordem`, `data_cadastro`, `ultima_atualizacao`.
 
 ---
 

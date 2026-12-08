@@ -281,6 +281,7 @@
     <div class="main-tab" id="tab-btn-horas" onclick="switchMainTab('horas')">⏱️ Horas</div>
     <div class="main-tab" id="tab-btn-despesas" onclick="switchMainTab('despesas')">💸 Despesas</div>
     <div class="main-tab" id="tab-btn-banco-horas" onclick="switchMainTab('bancoHoras')">🏛️ Banco de Horas</div>
+    <div class="main-tab" id="tab-btn-acessos" onclick="switchMainTab('acessos')">🔗 Acessos</div>
     <div class="main-tab" id="tab-btn-emails" onclick="switchMainTab('emails')">📬 E-mails & SLA <span id="badge-email-sla-count" style="display:none; background:#ef4444; color:#fff; font-size:0.7rem; font-weight:700; padding:1px 6px; border-radius:999px; margin-left:4px;">0</span></div>
     <div class="main-tab" id="tab-btn-domains" onclick="switchMainTab('domains')">⚙️ Domínios & Config</div>
     <div class="main-tab" id="tab-btn-vault" onclick="switchMainTab('vault')">🔐 Cofre Seguro</div>
@@ -887,6 +888,59 @@
     </div>
   </div>
 
+  <!-- ==================== SEÇÃO ACESSOS & PROJETOS (EX-CLIENTEINDEX - DESKTOP) ==================== -->
+  <section id="section-acessos" style="display:none;">
+    <div style="background:var(--card-bg); border:1px solid var(--card-border); border-radius:12px; padding:14px 16px; margin-bottom:14px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <span style="font-size:1.25rem;">🔗</span>
+        <div>
+          <div style="font-size:1rem; font-weight:800; color:#fff;">Acessos & Projetos de Clientes <span id="acessos-count-badge" style="font-size:0.72rem; background:#0284c730; color:#38bdf8; border:1px solid #0284c7; padding:2px 8px; border-radius:999px; margin-left:6px;">0</span></div>
+          <div style="font-size:0.74rem; color:#94a3b8;">Pastas locais em <code>C:\Protheus</code>, links rápidos e observações (🔒 observações mantidas somente no ASSISTPE local)</div>
+        </div>
+      </div>
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <input type="search" id="acessos-search" list="acessos-proj-list" oninput="renderAcessosDesktop()" placeholder="Filtrar projetos, rótulos ou endereços..." class="form-control" style="width:260px; padding:7px 10px; font-size:0.84rem;">
+        <datalist id="acessos-proj-list"></datalist>
+        <button type="button" class="h-btn h-btn-blue" onclick="abrirModalNovoAcesso()">➕ Novo Projeto</button>
+        <button type="button" class="btn-icon" onclick="carregarAcessosDesktop()" title="Recarregar lista do ASSISTPE">🔄</button>
+      </div>
+    </div>
+
+    <div id="acessos-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(340px, 1fr)); gap:14px; align-items:start;"></div>
+  </section>
+
+  <!-- Modal Novo Projeto (Acessos) -->
+  <div id="modalNovoAcesso" class="modal" onclick="if(event.target === this) fecharModalNovoAcesso()">
+    <div class="modal-box" style="max-width:500px;">
+      <div class="modal-title">➕ Novo Projeto / Acesso de Cliente</div>
+      <div class="form-group">
+        <label>Prefixo da Pasta (em C:\Protheus) e Nome do Cliente</label>
+        <div style="display:flex; gap:8px;">
+          <select id="acFormPrefix" class="form-control" style="width:120px;" onchange="atualizarPreviewPastaAcesso()">
+            <option value="5">5. (Cliente)</option>
+            <option value="4">4. (Módulo)</option>
+            <option value="6">6.</option>
+            <option value="2">2.</option>
+            <option value="7">7.</option>
+            <option value="8">8.</option>
+            <option value="9">9.</option>
+            <option value="">Sem pasta</option>
+          </select>
+          <input type="text" id="acFormNome" class="form-control" placeholder="Ex.: Acme Industrial" oninput="atualizarPreviewPastaAcesso()">
+        </div>
+        <div id="acFormPreview" style="font-size:0.75rem; color:#38bdf8; margin-top:6px; font-family:monospace;"></div>
+      </div>
+      <div class="form-group">
+        <label>Links (opcional) — um por linha no formato: <code>Rótulo | URL</code></label>
+        <textarea id="acFormLinks" rows="4" class="form-control" placeholder="PRD | https://...&#10;DEV | https://..."></textarea>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:14px;">
+        <button type="button" id="acBtnCriar" class="vault-btn vault-btn-primary" style="background:#0284c7; color:#fff;" onclick="salvarNovoProjetoAcesso()">💾 Criar Projeto</button>
+        <button type="button" class="btn-icon" style="width:110px;" onclick="fecharModalNovoAcesso()">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Modais do Módulo Unificado de Horas -->
   <datalist id="dlClientesHoras"></datalist>
   <datalist id="dlProjetosHoras"></datalist>
@@ -1029,7 +1083,7 @@
     // ==================== ABAS PRINCIPAIS ====================
     function switchMainTab(tab) {
       document.querySelectorAll('.main-tab').forEach(b => b.classList.remove('active'));
-      const sections = ['section-tasks', 'section-horas', 'section-despesas', 'section-banco-horas', 'section-domains', 'section-vault', 'section-emails'];
+      const sections = ['section-tasks', 'section-horas', 'section-despesas', 'section-banco-horas', 'section-acessos', 'section-domains', 'section-vault', 'section-emails'];
       sections.forEach(id => {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';
@@ -1053,6 +1107,9 @@
       } else if (tab === 'bancoHoras') {
         activate('tab-btn-banco-horas', 'section-banco-horas');
         if (typeof carregarBancoHorasUnificado === 'function') carregarBancoHorasUnificado();
+      } else if (tab === 'acessos') {
+        activate('tab-btn-acessos', 'section-acessos');
+        if (typeof carregarAcessosDesktop === 'function') carregarAcessosDesktop();
       } else if (tab === 'domains') {
         activate('tab-btn-domains', 'section-domains');
         renderDomainsManagementUI();
@@ -1947,6 +2004,413 @@
           subEl.innerHTML = `⚠️ <b>Atenção:</b> ${d.dias_pendentes.length} dia(s) útil(eis) recente(s) incompleto(s) no ASSISTPE. Clique para lançar.`;
         }
       } catch (e) {}
+    }
+
+    // ==================== MÓDULO ACESSOS & PROJETOS (EX-CLIENTEINDEX) ====================
+    let acessosDesktopList = [];
+    let acessosEditing = null; // { nome, draft: [{label, url}] }
+    const acessosNotaTimers = {};
+
+    function escAc(s) {
+      return String(s || '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    async function carregarAcessosDesktop() {
+      try {
+        const res = await fetch('/api/acessos');
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          acessosDesktopList = data;
+          renderAcessosDesktop();
+        }
+      } catch (e) {
+        showToast('❌ Erro ao carregar acessos locais.');
+      }
+    }
+
+    function copiarEnderecoAcesso(url) {
+      const clean = String(url || '').replace(/^"|"$/g, '');
+      navigator.clipboard.writeText(clean).then(() => showToast('📋 Endereço copiado!'));
+    }
+
+    async function abrirPastaAcesso(dirRel) {
+      try {
+        const res = await fetch('/api/acessos/abrir-pasta', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dir: dirRel })
+        });
+        const j = await res.json();
+        if (!res.ok || !j.success) showToast('❌ ' + (j.error || 'Erro ao abrir pasta'));
+        else showToast('📁 Pasta aberta: ' + (j.path || dirRel));
+      } catch (e) {
+        showToast('❌ Falha ao abrir pasta.');
+      }
+    }
+
+    async function executarAlvoLocalAcesso(urlPath) {
+      try {
+        const res = await fetch('/api/acessos/executar', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: urlPath })
+        });
+        const j = await res.json();
+        if (!res.ok || !j.success) showToast('❌ ' + (j.error || 'Erro ao abrir arquivo'));
+        else showToast('⚙️ Executado: ' + (j.path || urlPath));
+      } catch (e) {
+        showToast('❌ Falha ao executar alvo local.');
+      }
+    }
+
+    function iniciarEdicaoLinksAcesso(nome) {
+      const proj = acessosDesktopList.find(p => p.nome === nome);
+      if (!proj) return;
+      acessosEditing = {
+        nome: proj.nome,
+        draft: (proj.links || []).map(l => ({ label: l.label || '', url: l.url || '' }))
+      };
+      if (acessosEditing.draft.length === 0) acessosEditing.draft.push({ label: '', url: '' });
+      renderAcessosDesktop();
+    }
+
+    function cancelarEdicaoLinksAcesso() {
+      acessosEditing = null;
+      renderAcessosDesktop();
+    }
+
+    function addLinhaLinkAcesso() {
+      if (!acessosEditing) return;
+      acessosEditing.draft.push({ label: '', url: '' });
+      renderAcessosDesktop();
+    }
+
+    function removerLinhaLinkAcesso(idx) {
+      if (!acessosEditing) return;
+      acessosEditing.draft.splice(idx, 1);
+      renderAcessosDesktop();
+    }
+
+    async function salvarEdicaoLinksAcesso() {
+      if (!acessosEditing) return;
+      const cleanLinks = acessosEditing.draft
+        .map(l => ({ label: (l.label || '').trim(), url: (l.url || '').trim() }))
+        .filter(l => l.url)
+        .map(l => ({ label: l.label || l.url, url: l.url }));
+      try {
+        const res = await fetch('/api/acessos/links', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nome: acessosEditing.nome, links: cleanLinks })
+        });
+        const j = await res.json();
+        if (res.ok && j.success) {
+          const p = acessosDesktopList.find(x => x.nome === acessosEditing.nome);
+          if (p) p.links = j.links || cleanLinks;
+          acessosEditing = null;
+          renderAcessosDesktop();
+          showToast('✅ Links salvos no ASSISTPE!');
+        } else {
+          showToast('❌ ' + (j.error || 'Erro ao salvar links'));
+        }
+      } catch (e) {
+        showToast('❌ Erro ao salvar links.');
+      }
+    }
+
+    function agendarSalvarNotaAcesso(nome, texto, badgeId) {
+      const p = acessosDesktopList.find(x => x.nome === nome);
+      if (p) p.observacoes = texto;
+      const b = document.getElementById(badgeId);
+      if (b) { b.textContent = 'Salvando...'; b.style.color = '#facc15'; }
+      clearTimeout(acessosNotaTimers[nome]);
+      acessosNotaTimers[nome] = setTimeout(async () => {
+        try {
+          const res = await fetch('/api/acessos/notas', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ nome, texto })
+          });
+          const j = await res.json();
+          if (res.ok && j.success && b) {
+            b.textContent = '🔒 Salvo local';
+            b.style.color = '#4ade80';
+          }
+        } catch (e) {
+          if (b) { b.textContent = '❌ Erro ao salvar'; b.style.color = '#f87171'; }
+        }
+      }, 500);
+    }
+
+    async function excluirProjetoAcesso(nome) {
+      if (!confirm(`Remover o projeto "${nome}" do catálogo de Acessos?\n(A pasta física em C:\\Protheus NÃO será apagada.)`)) return;
+      try {
+        const res = await fetch('/api/acessos/excluir', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nome })
+        });
+        const j = await res.json();
+        if (res.ok && j.success) {
+          acessosDesktopList = acessosDesktopList.filter(p => p.nome !== nome);
+          if (acessosEditing && acessosEditing.nome === nome) acessosEditing = null;
+          renderAcessosDesktop();
+          showToast('🗑️ Projeto removido do catálogo.');
+        } else {
+          showToast('❌ ' + (j.error || 'Erro ao remover'));
+        }
+      } catch (e) {
+        showToast('❌ Erro ao remover projeto.');
+      }
+    }
+
+    function abrirModalNovoAcesso() {
+      document.getElementById('acFormPrefix').value = '5';
+      document.getElementById('acFormNome').value = '';
+      document.getElementById('acFormLinks').value = '';
+      atualizarPreviewPastaAcesso();
+      document.getElementById('modalNovoAcesso').style.display = 'flex';
+      setTimeout(() => document.getElementById('acFormNome').focus(), 60);
+    }
+
+    function fecharModalNovoAcesso() {
+      document.getElementById('modalNovoAcesso').style.display = 'none';
+    }
+
+    function atualizarPreviewPastaAcesso() {
+      const pref = document.getElementById('acFormPrefix').value;
+      const nm = document.getElementById('acFormNome').value.trim();
+      const prev = document.getElementById('acFormPreview');
+      if (!prev) return;
+      if (!nm) { prev.textContent = ''; return; }
+      prev.textContent = pref ? `📁 Pasta: C:\\Protheus\\${pref}.${nm}` : '🌐 Sem pasta física em C:\\Protheus';
+    }
+
+    async function salvarNovoProjetoAcesso() {
+      const nome = document.getElementById('acFormNome').value.trim();
+      const prefixo = document.getElementById('acFormPrefix').value;
+      const rawLinks = document.getElementById('acFormLinks').value;
+      if (!nome) { showToast('⚠️ Informe o nome do cliente/projeto.'); return; }
+      const links = rawLinks.split('\n').map(s => s.trim()).filter(Boolean).map(s => {
+        const i = s.indexOf('|');
+        return i < 0 ? { label: s, url: s } : { label: s.slice(0, i).trim() || s.slice(i + 1).trim(), url: s.slice(i + 1).trim() };
+      });
+      const btn = document.getElementById('acBtnCriar');
+      if (btn) btn.disabled = true;
+      try {
+        const res = await fetch('/api/acessos/criar', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ nome, prefixo, criar_pasta: Boolean(prefixo), links })
+        });
+        const j = await res.json();
+        if (res.ok && j.success) {
+          fecharModalNovoAcesso();
+          await carregarAcessosDesktop();
+          showToast(j.path ? `✅ Projeto criado: ${j.path}` : '✅ Projeto cadastrado!');
+        } else {
+          showToast('❌ ' + (j.error || 'Erro ao criar projeto'));
+        }
+      } catch (e) {
+        showToast('❌ Erro ao criar projeto.');
+      } finally {
+        if (btn) btn.disabled = false;
+      }
+    }
+
+    function renderAcessosDesktop() {
+      const grid = document.getElementById('acessos-grid');
+      const dl = document.getElementById('acessos-proj-list');
+      const badge = document.getElementById('acessos-count-badge');
+      if (!grid) return;
+
+      const term = (document.getElementById('acessos-search')?.value || '').trim().toLowerCase();
+      if (dl) {
+        dl.innerHTML = acessosDesktopList.map(p => `<option value="${escAc(p.nome)}"></option>`).join('');
+      }
+
+      const filtered = acessosDesktopList.filter(p => {
+        if (!term) return true;
+        if ((p.nome || '').toLowerCase().includes(term)) return true;
+        if ((p.observacoes || '').toLowerCase().includes(term)) return true;
+        return (p.links || []).some(l =>
+          (l.label || '').toLowerCase().includes(term) || (l.url || '').toLowerCase().includes(term)
+        );
+      });
+
+      if (badge) badge.textContent = `${filtered.length} / ${acessosDesktopList.length}`;
+      if (filtered.length === 0) {
+        grid.innerHTML = '<div style="grid-column:1/-1; text-align:center; padding:28px; color:#94a3b8; background:var(--card-bg); border:1px solid var(--card-border); border-radius:12px;">Nenhum projeto encontrado.</div>';
+        return;
+      }
+
+      grid.innerHTML = '';
+      filtered.forEach((p, idx) => {
+        const card = document.createElement('div');
+        card.style.cssText = 'background:var(--card-bg); border:1px solid var(--card-border); border-radius:12px; padding:14px 16px; display:flex; flex-direction:column; gap:10px;';
+
+        const head = document.createElement('div');
+        head.style.cssText = 'display:flex; align-items:center; justify-content:space-between; gap:6px; flex-wrap:wrap;';
+        const title = document.createElement('div');
+        title.style.cssText = 'font-size:1rem; font-weight:800; color:#f8fafc; flex:1; min-width:120px;';
+        title.textContent = p.nome;
+        head.appendChild(title);
+
+        const btnGroup = document.createElement('div');
+        btnGroup.style.cssText = 'display:flex; align-items:center; gap:5px; flex-wrap:wrap;';
+        if (p.dir_relativo) {
+          const bf = document.createElement('button');
+          bf.type = 'button';
+          bf.className = 'btn-icon';
+          bf.style.cssText = 'font-size:0.75rem; padding:4px 9px;';
+          bf.textContent = '📁 Pasta';
+          bf.title = 'C:\\Protheus\\' + p.dir_relativo;
+          bf.onclick = () => abrirPastaAcesso(p.dir_relativo);
+          btnGroup.appendChild(bf);
+        }
+        const be = document.createElement('button');
+        be.type = 'button';
+        be.className = 'btn-icon';
+        be.style.cssText = 'font-size:0.75rem; padding:4px 9px;';
+        be.textContent = '✏️ Links';
+        be.onclick = () => iniciarEdicaoLinksAcesso(p.nome);
+        btnGroup.appendChild(be);
+
+        const bd = document.createElement('button');
+        bd.type = 'button';
+        bd.className = 'btn-icon';
+        bd.style.cssText = 'font-size:0.72rem; padding:4px 7px; color:#f87171; border-color:#ef444440;';
+        bd.textContent = '🗑️';
+        bd.title = 'Remover do catálogo';
+        bd.onclick = () => excluirProjetoAcesso(p.nome);
+        btnGroup.appendChild(bd);
+
+        head.appendChild(btnGroup);
+        card.appendChild(head);
+
+        if (acessosEditing && acessosEditing.nome === p.nome) {
+          const edBox = document.createElement('div');
+          edBox.style.cssText = 'display:flex; flex-direction:column; gap:6px; background:#0f172a; border:1px solid #334155; border-radius:8px; padding:10px;';
+          acessosEditing.draft.forEach((l, li) => {
+            const row = document.createElement('div');
+            row.style.cssText = 'display:flex; gap:6px;';
+            const iLbl = document.createElement('input');
+            iLbl.className = 'form-control';
+            iLbl.style.cssText = 'width:34%; padding:5px 8px; font-size:0.78rem;';
+            iLbl.placeholder = 'Rótulo';
+            iLbl.value = l.label;
+            iLbl.oninput = () => { l.label = iLbl.value; };
+            const iUrl = document.createElement('input');
+            iUrl.className = 'form-control';
+            iUrl.style.cssText = 'flex:1; min-width:0; padding:5px 8px; font-size:0.78rem;';
+            iUrl.placeholder = 'URL ou caminho local';
+            iUrl.value = l.url;
+            iUrl.oninput = () => { l.url = iUrl.value; };
+            const bDel = document.createElement('button');
+            bDel.type = 'button';
+            bDel.className = 'btn-icon';
+            bDel.style.cssText = 'padding:4px 8px; color:#f87171;';
+            bDel.textContent = '✕';
+            bDel.onclick = () => removerLinhaLinkAcesso(li);
+            row.append(iLbl, iUrl, bDel);
+            edBox.appendChild(row);
+          });
+          const edAct = document.createElement('div');
+          edAct.style.cssText = 'display:flex; justify-content:space-between; align-items:center; gap:6px; margin-top:4px;';
+          const bAdd = document.createElement('button');
+          bAdd.type = 'button';
+          bAdd.className = 'btn-icon';
+          bAdd.style.cssText = 'font-size:0.75rem; padding:4px 9px;';
+          bAdd.textContent = '+ Adicionar link';
+          bAdd.onclick = addLinhaLinkAcesso;
+          const rightBtns = document.createElement('div');
+          rightBtns.style.cssText = 'display:flex; gap:6px;';
+          const bSave = document.createElement('button');
+          bSave.type = 'button';
+          bSave.className = 'h-btn h-btn-green';
+          bSave.style.cssText = 'font-size:0.75rem; padding:5px 10px;';
+          bSave.textContent = '💾 Salvar';
+          bSave.onclick = salvarEdicaoLinksAcesso;
+          const bCanc = document.createElement('button');
+          bCanc.type = 'button';
+          bCanc.className = 'btn-icon';
+          bCanc.style.cssText = 'font-size:0.75rem; padding:5px 10px;';
+          bCanc.textContent = 'Cancelar';
+          bCanc.onclick = cancelarEdicaoLinksAcesso;
+          rightBtns.append(bSave, bCanc);
+          edAct.append(bAdd, rightBtns);
+          edBox.appendChild(edAct);
+          card.appendChild(edBox);
+        } else {
+          const linksWrap = document.createElement('div');
+          linksWrap.style.cssText = 'display:flex; flex-wrap:wrap; gap:6px;';
+          const linksArr = p.links || [];
+          if (linksArr.length === 0) {
+            const em = document.createElement('span');
+            em.style.cssText = 'font-size:0.78rem; color:#64748b;';
+            em.textContent = 'Sem links cadastrados.';
+            linksWrap.appendChild(em);
+          } else {
+            linksArr.forEach(l => {
+              const rawUrl = String(l.url || '').trim();
+              const cleanUrl = rawUrl.replace(/^"|"$/g, '');
+              const isHttp = /^https?:\/\//i.test(cleanUrl);
+              const pill = document.createElement('span');
+              pill.style.cssText = 'display:inline-flex; align-items:center; gap:4px; background:#0f172a; border:1px solid #334155; border-radius:999px; padding:4px 10px; font-size:0.78rem;';
+
+              if (isHttp) {
+                const a = document.createElement('a');
+                a.href = cleanUrl;
+                a.target = '_blank';
+                a.rel = 'noopener';
+                a.textContent = l.label || cleanUrl;
+                a.title = cleanUrl;
+                a.style.cssText = 'color:#38bdf8; text-decoration:none; font-weight:600;';
+                pill.appendChild(a);
+              } else {
+                const bLoc = document.createElement('button');
+                bLoc.type = 'button';
+                bLoc.textContent = '⚙️ ' + (l.label || cleanUrl);
+                bLoc.title = cleanUrl;
+                bLoc.style.cssText = 'background:none; border:none; color:#fbbf24; font-weight:600; cursor:pointer; padding:0; font-size:0.78rem;';
+                bLoc.onclick = () => executarAlvoLocalAcesso(cleanUrl);
+                pill.appendChild(bLoc);
+              }
+
+              const bCopy = document.createElement('button');
+              bCopy.type = 'button';
+              bCopy.textContent = '📋';
+              bCopy.title = 'Copiar endereço';
+              bCopy.style.cssText = 'background:none; border:none; cursor:pointer; padding:0 0 0 2px; font-size:0.7rem; opacity:0.75;';
+              bCopy.onclick = () => copiarEnderecoAcesso(cleanUrl);
+              pill.appendChild(bCopy);
+
+              linksWrap.appendChild(pill);
+            });
+          }
+          card.appendChild(linksWrap);
+        }
+
+        // Observações estritamente locais (ASSISTPE)
+        const noteHead = document.createElement('div');
+        noteHead.style.cssText = 'display:flex; justify-content:space-between; align-items:center; font-size:0.7rem; color:#64748b; margin-top:2px;';
+        const badgeId = `ac-nota-status-${idx}`;
+        noteHead.innerHTML = `<span>Observações</span><span id="${badgeId}" style="color:#64748b;">🔒 Local ASSISTPE</span>`;
+        card.appendChild(noteHead);
+
+        const ta = document.createElement('textarea');
+        ta.className = 'form-control';
+        ta.rows = 2;
+        ta.placeholder = 'Observações locais (nunca enviadas para a nuvem)...';
+        ta.style.cssText = 'font-size:0.78rem; resize:vertical; min-height:54px; background:#0f172a;';
+        ta.value = p.observacoes || '';
+        ta.oninput = () => agendarSalvarNotaAcesso(p.nome, ta.value, badgeId);
+        card.appendChild(ta);
+
+        grid.appendChild(card);
+      });
     }
 
     // Inicialização da Página

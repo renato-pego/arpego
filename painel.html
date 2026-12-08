@@ -316,6 +316,7 @@
     <div class="main-tab" id="tab-btn-horas" onclick="switchMainTab('horas')">⏱️ Horas</div>
     <div class="main-tab" id="tab-btn-despesas" onclick="switchMainTab('despesas')">💸 Despesas</div>
     <div class="main-tab" id="tab-btn-banco-horas" onclick="switchMainTab('bancoHoras')">🏛️ Banco</div>
+    <div class="main-tab" id="tab-btn-acessos" onclick="switchMainTab('acessos')">🔗 Endereços</div>
     <div class="main-tab" id="tab-btn-vault" onclick="switchMainTab('vault')">🔐 Cofre</div>
   </nav>
 
@@ -556,6 +557,19 @@
       </div>
     </div>
   </div>
+
+  <!-- ==================== SEÇÃO ENDEREÇOS DE CLIENTES (SOMENTE CONSULTA MOBILE) ==================== -->
+  <section id="section-acessos" style="display:none;">
+    <div style="background:var(--card-bg); border:1px solid var(--card-border); border-radius:12px; padding:12px; margin-bottom:12px;">
+      <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:8px;">
+        <div style="font-size:0.9rem; font-weight:800; color:#fff;">🔗 Endereços de Clientes <span id="mobile-acessos-count" style="font-size:0.72rem; color:#38bdf8; margin-left:4px;"></span></div>
+        <button type="button" class="btn-icon" onclick="loadMobileAcessos(true)" title="Atualizar lista">🔄</button>
+      </div>
+      <div style="font-size:0.72rem; color:var(--text-muted); margin-bottom:8px;">Lista somente para consulta (gestão completa e observações ficam apenas no Desktop).</div>
+      <input type="search" id="mobile-acessos-search" oninput="renderMobileAcessos()" placeholder="Filtrar cliente, rótulo ou endereço..." class="form-control" style="width:100%; padding:8px 10px; font-size:0.84rem;">
+    </div>
+    <div id="mobile-acessos-list" style="display:flex; flex-direction:column; gap:10px;"></div>
+  </section>
 
   <!-- ==================== SEÇÃO 2: COFRE SEGURO (VAULT) ==================== -->
   <section id="section-vault" class="vault-section">
@@ -1488,13 +1502,13 @@
       }
     }
 
-    // Registro do Service Worker com forçamento de versão v10
+    // Registro do Service Worker com forçamento de versão v12
     if ('serviceWorker' in navigator) {
       window.addEventListener('load', () => {
-        navigator.serviceWorker.register('/sw.js?v=10')
+        navigator.serviceWorker.register('/sw.js?v=12')
           .then(reg => {
             reg.update();
-            console.log('ServiceWorker ativo v10:', reg.scope);
+            console.log('ServiceWorker ativo v12:', reg.scope);
           })
           .catch(err => console.log('ServiceWorker falhou:', err));
       });
@@ -1541,10 +1555,10 @@
       }
     }
 
-    // Alternar entre Tarefas, Horas, Despesas, Banco de Horas e Cofre
+    // Alternar entre Tarefas, Horas, Despesas, Banco de Horas, Endereços e Cofre
     function switchMainTab(tab) {
       document.querySelectorAll('.main-tab').forEach(b => b.classList.remove('active'));
-      ['section-tasks', 'section-horas', 'section-despesas', 'section-banco-horas', 'section-vault'].forEach(id => {
+      ['section-tasks', 'section-horas', 'section-despesas', 'section-banco-horas', 'section-acessos', 'section-vault'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.style.display = 'none';
       });
@@ -1570,9 +1584,120 @@
       } else if (tab === 'bancoHoras') {
         activate('tab-btn-banco-horas', 'section-banco-horas');
         if (typeof carregarBancoHorasUnificado === 'function') carregarBancoHorasUnificado();
+      } else if (tab === 'acessos') {
+        activate('tab-btn-acessos', 'section-acessos');
+        if (typeof loadMobileAcessos === 'function') loadMobileAcessos(false);
       } else {
         activate('tab-btn-vault', 'section-vault');
       }
+    }
+
+    // ==================== CONSULTA DE ENDEREÇOS (MOBILE SOMENTE LEITURA) ====================
+    const CACHE_ACESSOS_KEY = 'arpego_cached_acessos';
+    let mobileAcessosData = [];
+
+    function getCachedAcessos() {
+      try {
+        return JSON.parse(localStorage.getItem(CACHE_ACESSOS_KEY + getUserCacheSuffix()) || '[]');
+      } catch (e) { return []; }
+    }
+
+    function setCachedAcessos(list) {
+      try {
+        localStorage.setItem(CACHE_ACESSOS_KEY + getUserCacheSuffix(), JSON.stringify(list || []));
+      } catch (e) {}
+    }
+
+    async function loadMobileAcessos(forceToast) {
+      const cached = getCachedAcessos();
+      if (cached.length > 0 && mobileAcessosData.length === 0) {
+        mobileAcessosData = cached;
+        renderMobileAcessos();
+      }
+      if (!navigator.onLine) {
+        renderMobileAcessos();
+        if (forceToast) showToast('🟠 Offline: exibindo endereços em cache local.');
+        return;
+      }
+      try {
+        const res = await fetch('/api/acessos');
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data)) {
+            mobileAcessosData = data;
+            setCachedAcessos(data);
+            renderMobileAcessos();
+            if (forceToast) showToast('🔄 Lista de endereços atualizada!');
+          }
+        }
+      } catch (e) {
+        renderMobileAcessos();
+      }
+    }
+
+    function renderMobileAcessos() {
+      const wrap = document.getElementById('mobile-acessos-list');
+      const cnt = document.getElementById('mobile-acessos-count');
+      if (!wrap) return;
+      const term = (document.getElementById('mobile-acessos-search')?.value || '').trim().toLowerCase();
+      const filtered = (mobileAcessosData || []).filter(p => {
+        if (!term) return true;
+        if ((p.nome || '').toLowerCase().includes(term)) return true;
+        return (p.links || []).some(l =>
+          (l.label || '').toLowerCase().includes(term) || (l.url || '').toLowerCase().includes(term)
+        );
+      });
+      if (cnt) cnt.textContent = `(${filtered.length})`;
+      if (filtered.length === 0) {
+        wrap.innerHTML = '<div style="text-align:center; color:var(--text-muted); font-size:0.82rem; padding:24px; background:var(--card-bg); border:1px solid var(--card-border); border-radius:12px;">Nenhum endereço disponível.</div>';
+        return;
+      }
+      wrap.innerHTML = '';
+      filtered.forEach(p => {
+        const card = document.createElement('div');
+        card.style.cssText = 'background:var(--card-bg); border:1px solid var(--card-border); border-radius:12px; padding:12px;';
+        const title = document.createElement('div');
+        title.style.cssText = 'font-size:0.92rem; font-weight:800; color:#f8fafc; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center;';
+        title.innerHTML = `<span></span><span style="font-size:0.7rem; color:#64748b; font-weight:600;">${(p.links || []).length} end.</span>`;
+        title.firstChild.textContent = p.nome;
+        card.appendChild(title);
+
+        const list = p.links || [];
+        if (list.length === 0) {
+          const em = document.createElement('div');
+          em.style.cssText = 'font-size:0.76rem; color:#64748b;';
+          em.textContent = 'Sem endereços cadastrados.';
+          card.appendChild(em);
+        } else {
+          const ul = document.createElement('div');
+          ul.style.cssText = 'display:flex; flex-direction:column; gap:6px;';
+          list.forEach(l => {
+            const row = document.createElement('div');
+            row.style.cssText = 'background:#0f172a; border:1px solid #334155; border-radius:8px; padding:7px 9px; display:flex; align-items:flex-start; justify-content:space-between; gap:8px;';
+            const info = document.createElement('div');
+            info.style.cssText = 'min-width:0; flex:1;';
+            const lbl = document.createElement('div');
+            lbl.style.cssText = 'font-size:0.75rem; font-weight:700; color:#38bdf8; margin-bottom:2px;';
+            lbl.textContent = l.label || 'Endereço';
+            const addr = document.createElement('div');
+            addr.style.cssText = 'font-size:0.72rem; font-family:monospace; color:#cbd5e1; word-break:break-all; user-select:all;';
+            addr.textContent = l.url || '';
+            info.append(lbl, addr);
+
+            const bCopy = document.createElement('button');
+            bCopy.type = 'button';
+            bCopy.className = 'btn-icon';
+            bCopy.style.cssText = 'padding:4px 8px; font-size:0.72rem; flex-shrink:0;';
+            bCopy.textContent = '📋';
+            bCopy.title = 'Copiar endereço';
+            bCopy.onclick = () => copyToClipboard(l.url || '');
+            row.append(info, bCopy);
+            ul.appendChild(row);
+          });
+          card.appendChild(ul);
+        }
+        wrap.appendChild(card);
+      });
     }
 
     // ==================== FILTROS COMPACTOS CUMULATIVOS ====================

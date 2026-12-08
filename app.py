@@ -12,6 +12,7 @@ from urllib.parse import urlparse, parse_qs
 import hashlib
 import secrets
 import horas_service
+import acessos_service
 
 # Fuso horário oficial do Assistente: Brasília (UTC-3)
 TZ_BR = timezone(timedelta(hours=-3))
@@ -417,6 +418,10 @@ def init_db():
         horas_service.init_horas_sqlite_tables(DB_FILE)
     except Exception as e_hs:
         print(f"[InitDB] Aviso ao inicializar tabelas de horas/despesas: {e_hs}")
+    try:
+        acessos_service.init_acessos_sqlite_tables(DB_FILE, include_observacoes=False)
+    except Exception as e_ac:
+        print(f"[InitDB] Aviso ao inicializar tabela tb_acessos_projetos: {e_ac}")
 
 def create_new_user(login, nome, senha):
     """Cadastra um novo usuário no sistema e inicializa seu ambiente 100% isolado."""
@@ -742,6 +747,17 @@ class CloudAssistantHandler(http.server.SimpleHTTPRequestHandler):
             finally:
                 conn.close()
 
+        elif clean_path == '/api/acessos':
+            # Somente consulta de endereços (ZERO observações locais)
+            conn = sqlite3.connect(DB_FILE)
+            try:
+                rows = acessos_service.listar_acessos(conn, False, include_observacoes=False, uid=uid)
+                self._send_json(rows)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            finally:
+                conn.close()
+
         elif clean_path == '/api/config':
             cfg = horas_service.load_horas_config()
             cfg['dbEngine'] = 'sqlite'
@@ -868,6 +884,13 @@ class CloudAssistantHandler(http.server.SimpleHTTPRequestHandler):
 
                 cur.execute("INSERT INTO tb_historico (id_usuario, codigo_tarefa, descricao) VALUES (?, ?, ?);", 
                             (uid, codigo, f"Status atualizado para: {novo_status}"))
+                # 5. Sincronização unidirecional (Desktop -> Cloud) da lista de endereços para consulta (ZERO observações)
+                if client_id == 'windows-desktop-baseforte' and 'acessos' in data:
+                    try:
+                        applied += acessos_service.sync_acessos_cloud(conn, uid, data.get('acessos') or [])
+                    except Exception as e_ac_sync:
+                        print(f"[Sync] Aviso ao sincronizar acessos: {e_ac_sync}")
+
                 conn.commit()
                 conn.close()
 
@@ -954,6 +977,13 @@ class CloudAssistantHandler(http.server.SimpleHTTPRequestHandler):
                 """, (titulo, projeto_id, prioridade, tipo, status, observacoes, recorrencia_dias, data_conc, data_rec, now_str, uid, codigo))
                 cur.execute("INSERT INTO tb_historico (id_usuario, codigo_tarefa, descricao) VALUES (?, ?, ?);", 
                             (uid, codigo, f"Tarefa editada: {titulo}"))
+                # 5. Sincronização unidirecional (Desktop -> Cloud) da lista de endereços para consulta (ZERO observações)
+                if client_id == 'windows-desktop-baseforte' and 'acessos' in data:
+                    try:
+                        applied += acessos_service.sync_acessos_cloud(conn, uid, data.get('acessos') or [])
+                    except Exception as e_ac_sync:
+                        print(f"[Sync] Aviso ao sincronizar acessos: {e_ac_sync}")
+
                 conn.commit()
                 conn.close()
 
@@ -977,6 +1007,13 @@ class CloudAssistantHandler(http.server.SimpleHTTPRequestHandler):
                 cur.execute("DELETE FROM tb_tarefas WHERE id_usuario = ? AND codigo = ?;", (uid, codigo))
                 cur.execute("INSERT INTO tb_historico (id_usuario, codigo_tarefa, descricao) VALUES (?, ?, ?);", 
                             (uid, codigo, "Tarefa excluída"))
+                # 5. Sincronização unidirecional (Desktop -> Cloud) da lista de endereços para consulta (ZERO observações)
+                if client_id == 'windows-desktop-baseforte' and 'acessos' in data:
+                    try:
+                        applied += acessos_service.sync_acessos_cloud(conn, uid, data.get('acessos') or [])
+                    except Exception as e_ac_sync:
+                        print(f"[Sync] Aviso ao sincronizar acessos: {e_ac_sync}")
+
                 conn.commit()
                 conn.close()
 
@@ -1007,6 +1044,13 @@ class CloudAssistantHandler(http.server.SimpleHTTPRequestHandler):
                 INSERT INTO tb_credenciais (id_usuario, categoria, titulo, usuario, senha_cifrada, iv, salt, observacoes)
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?);
                 """, (uid, categoria, titulo, usuario, senha_cifrada, iv, salt, observacoes))
+                # 5. Sincronização unidirecional (Desktop -> Cloud) da lista de endereços para consulta (ZERO observações)
+                if client_id == 'windows-desktop-baseforte' and 'acessos' in data:
+                    try:
+                        applied += acessos_service.sync_acessos_cloud(conn, uid, data.get('acessos') or [])
+                    except Exception as e_ac_sync:
+                        print(f"[Sync] Aviso ao sincronizar acessos: {e_ac_sync}")
+
                 conn.commit()
                 conn.close()
 
@@ -1027,6 +1071,13 @@ class CloudAssistantHandler(http.server.SimpleHTTPRequestHandler):
                 conn = sqlite3.connect(DB_FILE)
                 cur = conn.cursor()
                 cur.execute("DELETE FROM tb_credenciais WHERE id_usuario = ? AND id = ?;", (uid, cred_id))
+                # 5. Sincronização unidirecional (Desktop -> Cloud) da lista de endereços para consulta (ZERO observações)
+                if client_id == 'windows-desktop-baseforte' and 'acessos' in data:
+                    try:
+                        applied += acessos_service.sync_acessos_cloud(conn, uid, data.get('acessos') or [])
+                    except Exception as e_ac_sync:
+                        print(f"[Sync] Aviso ao sincronizar acessos: {e_ac_sync}")
+
                 conn.commit()
                 conn.close()
 
@@ -1098,6 +1149,13 @@ class CloudAssistantHandler(http.server.SimpleHTTPRequestHandler):
 
                 cur.execute("INSERT INTO tb_historico (id_usuario, codigo_tarefa, descricao) VALUES (?, ?, ?);", 
                             (uid, codigo, f"Nova tarefa criada: {titulo}"))
+                # 5. Sincronização unidirecional (Desktop -> Cloud) da lista de endereços para consulta (ZERO observações)
+                if client_id == 'windows-desktop-baseforte' and 'acessos' in data:
+                    try:
+                        applied += acessos_service.sync_acessos_cloud(conn, uid, data.get('acessos') or [])
+                    except Exception as e_ac_sync:
+                        print(f"[Sync] Aviso ao sincronizar acessos: {e_ac_sync}")
+
                 conn.commit()
 
                 # Busca nome do projeto
@@ -1417,6 +1475,13 @@ class CloudAssistantHandler(http.server.SimpleHTTPRequestHandler):
                         ))
                         applied += 1
 
+                # 5. Sincronização unidirecional (Desktop -> Cloud) da lista de endereços para consulta (ZERO observações)
+                if client_id == 'windows-desktop-baseforte' and 'acessos' in data:
+                    try:
+                        applied += acessos_service.sync_acessos_cloud(conn, uid, data.get('acessos') or [])
+                    except Exception as e_ac_sync:
+                        print(f"[Sync] Aviso ao sincronizar acessos: {e_ac_sync}")
+
                 conn.commit()
 
                 # Retorna dados atualizados filtrados pelo usuário com ultima_atualizacao
@@ -1454,6 +1519,7 @@ class CloudAssistantHandler(http.server.SimpleHTTPRequestHandler):
                 clientes_cloud = horas_service.listar_clientes(conn, False)
                 apont_cloud = horas_service.listar_apontamentos(conn, False, limit=2000)
                 desp_cloud = horas_service.listar_despesas(conn, False, limit=500)
+                acessos_cloud = acessos_service.listar_acessos(conn, False, include_observacoes=False, uid=uid)
                 conn.close()
 
                 self._send_json({
@@ -1466,7 +1532,8 @@ class CloudAssistantHandler(http.server.SimpleHTTPRequestHandler):
                     "prioridades": prio_list,
                     "clientes": clientes_cloud,
                     "apontamentos": apont_cloud,
-                    "despesas": desp_cloud
+                    "despesas": desp_cloud,
+                    "acessos": acessos_cloud
                 })
             except Exception as e:
                 self._send_json({"error": str(e)}, 500)

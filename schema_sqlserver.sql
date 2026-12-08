@@ -205,5 +205,21 @@ IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_Fechamento_AnoMes')
     CREATE INDEX IX_Fechamento_AnoMes ON dbo.FechamentoMensal(Ano, Mes);
 GO
 
+-- 11. Catálogo de Acessos & Projetos de Clientes (ex-ClienteIndex, observações estritamente locais)
+IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'tb_acessos_projetos')
+BEGIN
+    CREATE TABLE dbo.tb_acessos_projetos (
+        id INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        nome NVARCHAR(150) NOT NULL UNIQUE,
+        dir_relativo NVARCHAR(255) NULL,
+        links_json NVARCHAR(MAX) NOT NULL DEFAULT '[]',
+        observacoes NVARCHAR(MAX) NULL,
+        ordem INT NOT NULL DEFAULT 0,
+        data_cadastro DATETIME NOT NULL DEFAULT GETDATE(),
+        ultima_atualizacao DATETIME NOT NULL DEFAULT GETDATE()
+    );
+END
+GO
+
 PRINT 'Esquema ASSISTPE unificado criado/verificado com sucesso!';
 GO
