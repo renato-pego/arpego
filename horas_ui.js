@@ -1,6 +1,6 @@
 // ============================================================================
-// ARPego Unificado - Frontend dos Módulos de Horas, Despesas, Banco de Horas,
-// Configurações PSOffice e Reconhecimento de Voz (Tecla G)
+// ARPego Unificado - Frontend dos Módulos de Horas, Despesas, Banco de Horas
+// e Configurações PSOffice
 // ============================================================================
 
 let todosApontamentos = [];
@@ -115,7 +115,6 @@ function initHorasModule() {
 
   carregarClientesHoras();
   carregarConfigHoras();
-  inicializarVozUnificada();
   window.addEventListener('online', () => flushHorasOfflineQueue());
   if (navigator.onLine) flushHorasOfflineQueue();
 }
@@ -1114,84 +1113,4 @@ async function sincronizarPsofficeUnificado(tipo) {
   } catch (e) {
     alert('❌ Erro de comunicação na sincronização PSOffice.');
   }
-}
-
-// ==================== COMANDO POR VOZ (PUSH-TO-TALK TECLA G) ====================
-let hRecognition = null;
-let hGravandoVoz = false;
-let hTranscricaoVoz = '';
-
-function inicializarVozUnificada() {
-  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SR) return;
-  hRecognition = new SR();
-  hRecognition.lang = 'pt-BR';
-  hRecognition.continuous = true;
-  hRecognition.interimResults = true;
-  hRecognition.onresult = (ev) => {
-    let f = '', it = '';
-    for (let i = ev.resultIndex; i < ev.results.length; i++) {
-      if (ev.results[i].isFinal) f += ev.results[i][0].transcript;
-      else it += ev.results[i][0].transcript;
-    }
-    hTranscricaoVoz = (f || it).trim();
-    const el = document.getElementById('hVozTxt');
-    if (el) el.innerText = hTranscricaoVoz || 'Ouvindo...';
-  };
-  hRecognition.onend = () => { if (hGravandoVoz) { try { hRecognition.start(); } catch (e) {} } };
-
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'g' || e.key === 'G') {
-      const tag = document.activeElement ? document.activeElement.tagName : '';
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (!hGravandoVoz) { e.preventDefault(); iniciarVozHoras(); }
-    }
-  });
-  window.addEventListener('keyup', (e) => {
-    if ((e.key === 'g' || e.key === 'G') && hGravandoVoz) { e.preventDefault(); pararVozHoras(); }
-  });
-}
-
-function iniciarVozHoras() {
-  if (hGravandoVoz) return;
-  hGravandoVoz = true;
-  hTranscricaoVoz = '';
-  const box = document.getElementById('hToastVoz');
-  const txt = document.getElementById('hVozTxt');
-  if (box) box.style.display = 'block';
-  if (txt) txt.innerText = '🎙️ Ouvindo... (solte G para lançar)';
-  if (hRecognition) { try { hRecognition.start(); } catch (e) {} }
-}
-
-async function pararVozHoras() {
-  if (!hGravandoVoz) return;
-  hGravandoVoz = false;
-  if (hRecognition) { try { hRecognition.stop(); } catch (e) {} }
-  const box = document.getElementById('hToastVoz');
-  const txt = document.getElementById('hVozTxt');
-  const cmd = hTranscricaoVoz.trim();
-  if (!cmd) {
-    if (txt) txt.innerText = 'Nenhum comando detectado.';
-    setTimeout(() => { if (box) box.style.display = 'none'; }, 1200);
-    return;
-  }
-  if (txt) txt.innerText = `Processando: "${cmd}"...`;
-  try {
-    const res = await fetch('/api/apontamentos/voz', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ texto: cmd })
-    });
-    const d = await res.json();
-    if (res.ok && d.success) {
-      if (txt) txt.innerText = `✅ ${d.mensagem || 'Comando executado!'}`;
-      carregarClientesHoras();
-      carregarApontamentosHoras();
-    } else {
-      if (txt) txt.innerText = `❌ ${d.error || 'Erro ao interpretar comando.'}`;
-    }
-  } catch (e) {
-    if (txt) txt.innerText = '❌ Erro de comunicação.';
-  }
-  setTimeout(() => { if (box) box.style.display = 'none'; }, 2800);
 }

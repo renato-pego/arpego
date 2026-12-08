@@ -130,9 +130,8 @@ flowchart TD
 - **Unificação Completa (07/12/2026):** O antigo aplicativo paralelo `Tarefas e Despesas` (`C:\IADBMNG` + banco `IADBMNG`) foi absorvido integralmente pelo **ARPego Desktop** (`app_windows.py` na porta `5050` + `painel_desktop.html` + `horas_ui.js`), operando **100% em Python** sobre o banco único **`ASSISTPE`** (SQL Server via `pyodbc` + fallback SQLite `assistpe_desktop.db`).
 - **Módulos Integrados:**
   - `horas_service.py`: CRUD de Clientes, Apontamentos (anti-duplicidade), Despesas, Grelha Mês Corrente (Estilo Excel com feriados SP/BR), Banco de Horas & Fechamento Mensal (14 colunas + NF + Imposto 6%) e configurações (`config_horas.json`).
-  - `voice_nlp.py`: Reconhecimento de voz local (Push-to-Talk tecla `G`) com pré-processamento, datas relativas e fuzzy matching (Levenshtein).
   - `psoffice_service.py`: Automação Playwright em Python (usando Edge/Chrome nativo, sem `node_modules` no OneDrive) para abertura do portal, teste de login e sincronização/reconciliação bidirecional com o PSOffice.
-- **Segunda Onda Concluída (07/12/2026):** Cloud/Mobile PWA (`app.py`, `painel.html`, `sw.js` v10) agora inclui as abas **⏱️ Horas**, **💸 Despesas** e **🏛️ Banco de Horas** com cache local (0ms), fila offline (`arpego_horas_offline_queue`) e sincronização bidirecional completa (`ASSISTPE` Desktop ⇄ `assistpe.db` Render ⇄ PWA Celular) na rota `POST /api/sync`.
+- **Segunda Onda Concluída (07/12/2026):** Cloud/Mobile PWA (`app.py`, `painel.html`, `sw.js` v11) agora inclui as abas **⏱️ Horas**, **💸 Despesas** e **🏛️ Banco de Horas** com cache local (0ms), fila offline (`arpego_horas_offline_queue`) e sincronização bidirecional completa (`ASSISTPE` Desktop ⇄ `assistpe.db` Render ⇄ PWA Celular) na rota `POST /api/sync`. Opção de comando por voz removida das interfaces Desktop e Mobile (08/12/2026).
 
 ---
 

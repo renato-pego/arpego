@@ -1,5 +1,5 @@
-// ARPego - Service Worker Offline-First (v10 - Unificado com Horas, Despesas e Banco de Horas)
-const CACHE_NAME = 'arpego-pwa-v10';
+// ARPego - Service Worker Offline-First (v11 - Unificado sem Comando por Voz)
+const CACHE_NAME = 'arpego-pwa-v11';
 const PRECACHE_ASSETS = [
   '/',
   '/painel',
