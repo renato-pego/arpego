@@ -7,9 +7,11 @@ import re
 import threading
 import time
 from datetime import datetime, date, timedelta, timezone
+from urllib.parse import urlparse, parse_qs
 
 import hashlib
 import secrets
+import horas_service
 
 # Fuso horário oficial do Assistente: Brasília (UTC-3)
 TZ_BR = timezone(timedelta(hours=-3))
@@ -411,6 +413,10 @@ def init_db():
 
     conn.commit()
     conn.close()
+    try:
+        horas_service.init_horas_sqlite_tables(DB_FILE)
+    except Exception as e_hs:
+        print(f"[InitDB] Aviso ao inicializar tabelas de horas/despesas: {e_hs}")
 
 def create_new_user(login, nome, senha):
     """Cadastra um novo usuário no sistema e inicializa seu ambiente 100% isolado."""
@@ -651,6 +657,97 @@ class CloudAssistantHandler(http.server.SimpleHTTPRequestHandler):
                 self.wfile.write(content)
             else:
                 self.send_error(404, "Arquivo manifest.json não encontrado")
+
+        elif clean_path == '/horas_ui.js':
+            js_file = os.path.join(BASE_DIR, "horas_ui.js")
+            if os.path.exists(js_file):
+                with open(js_file, 'rb') as f:
+                    content = f.read()
+                self.send_response(200)
+                self.send_header('Content-Type', 'application/javascript; charset=utf-8')
+                self.send_header('Content-Length', str(len(content)))
+                self.send_header('Cache-Control', 'no-cache')
+                self.end_headers()
+                self.wfile.write(content)
+            else:
+                self.send_error(404, "Arquivo horas_ui.js não encontrado")
+
+        # ==================== ROTAS CLOUD UNIFICADAS: HORAS, DESPESAS E BANCO DE HORAS ====================
+        elif clean_path == '/api/clientes':
+            conn = sqlite3.connect(DB_FILE)
+            try:
+                self._send_json(horas_service.listar_clientes(conn, False))
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/apontamentos':
+            qs = parse_qs(urlparse(self.path).query)
+            conn = sqlite3.connect(DB_FILE)
+            try:
+                rows = horas_service.listar_apontamentos(
+                    conn, False,
+                    ano=(qs.get('ano', [''])[0] or '').strip(),
+                    mes=(qs.get('mes', [''])[0] or '').strip(),
+                    cliente_id=(qs.get('clienteId', [''])[0] or '').strip(),
+                    limit=qs.get('limit', ['500'])[0]
+                )
+                self._send_json(rows)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/mes-corrente':
+            qs = parse_qs(urlparse(self.path).query)
+            conn = sqlite3.connect(DB_FILE)
+            try:
+                data = horas_service.obter_mes_corrente(
+                    conn, False,
+                    ano=qs.get('ano', [''])[0],
+                    mes=qs.get('mes', [''])[0]
+                )
+                self._send_json(data)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/banco-horas':
+            qs = parse_qs(urlparse(self.path).query)
+            conn = sqlite3.connect(DB_FILE)
+            try:
+                data = horas_service.obter_banco_horas(conn, False, ano=qs.get('ano', [''])[0])
+                self._send_json(data)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/despesas':
+            qs = parse_qs(urlparse(self.path).query)
+            conn = sqlite3.connect(DB_FILE)
+            try:
+                rows = horas_service.listar_despesas(
+                    conn, False,
+                    ano=(qs.get('ano', [''])[0] or '').strip(),
+                    mes=(qs.get('mes', [''])[0] or '').strip(),
+                    cliente_id=(qs.get('clienteId', [''])[0] or '').strip(),
+                    limit=qs.get('limit', ['200'])[0]
+                )
+                self._send_json(rows)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/config':
+            cfg = horas_service.load_horas_config()
+            cfg['dbEngine'] = 'sqlite'
+            # Não expõe senha PSOffice na rota pública Cloud
+            cfg['psofficePass'] = ''
+            self._send_json(cfg)
 
         elif self.path == '/icon.svg':
             icon_file = os.path.join(BASE_DIR, "icon.svg")
@@ -1204,6 +1301,122 @@ class CloudAssistantHandler(http.server.SimpleHTTPRequestHandler):
                     except Exception as item_err:
                         print(f"Erro ao processar item do sync {item}: {item_err}")
 
+                # 4. Sincronização bidirecional de Clientes, Apontamentos, Despesas e Fechamento (Segunda Onda)
+                in_clientes = data.get('clientes', [])
+                for c in in_clientes:
+                    c_nome = (c.get('Nome') or c.get('nome') or '').strip()
+                    if c_nome:
+                        cur.execute("SELECT Id FROM Clientes WHERE LOWER(Nome) = LOWER(?);", (c_nome,))
+                        if not cur.fetchone():
+                            cur.execute("INSERT INTO Clientes (Nome, TipoPessoa, Ativo) VALUES (?, 'J', 1);", (c_nome,))
+
+                cur.execute("SELECT Id, LOWER(Nome) FROM Clientes;")
+                cli_map = {r[1]: r[0] for r in cur.fetchall()}
+
+                in_aponts = data.get('apontamentos', [])
+                for ap in in_aponts:
+                    dt_ap = str(ap.get('DataApontamento') or '').strip()[:10]
+                    if not dt_ap:
+                        continue
+                    c_nome = (ap.get('NomeCliente') or ap.get('Projeto') or 'Geral').strip()
+                    cid = cli_map.get(c_nome.lower())
+                    if not cid:
+                        cur.execute("INSERT INTO Clientes (Nome, TipoPessoa, Ativo) VALUES (?, 'J', 1);", (c_nome,))
+                        cid = cur.lastrowid
+                        cli_map[c_nome.lower()] = cid
+                    h_ini = (ap.get('HoraInicio') or '').strip()
+                    h_fim = (ap.get('HoraFim') or '').strip()
+                    hrs = float(ap.get('HorasTrabalhadas') or 0)
+                    proj = (ap.get('Projeto') or c_nome).strip()
+                    desc = (ap.get('DescricaoTarefa') or '').strip()
+                    st_ps = (ap.get('StatusPsoffice') or 'nao_lancado').strip()
+                    ano_ap = int(ap.get('Ano') or dt_ap.split('-')[0])
+
+                    cur.execute("""
+                    SELECT Id, StatusPsoffice, DescricaoTarefa FROM ApontamentosHoras
+                    WHERE DataApontamento = ? AND IFNULL(HoraInicio, '') = ? AND IFNULL(HoraFim, '') = ?
+                      AND LOWER(Projeto) = LOWER(?);
+                    """, (dt_ap, h_ini, h_fim, proj))
+                    ex = cur.fetchone()
+                    if ex:
+                        # Desktop tem precedência de status lançado/atualização de descrição
+                        if client_id == 'windows-desktop-baseforte':
+                            cur.execute("""
+                            UPDATE ApontamentosHoras
+                            SET ClienteId = ?, HorasTrabalhadas = ?, DescricaoTarefa = ?, StatusPsoffice = ?
+                            WHERE Id = ?;
+                            """, (cid, hrs, desc, st_ps, ex['Id']))
+                    else:
+                        cur.execute("""
+                        INSERT INTO ApontamentosHoras (ClienteId, DataApontamento, HoraInicio, HoraFim, HorasTrabalhadas, Projeto, DescricaoTarefa, StatusPsoffice, Ano)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        """, (cid, dt_ap, h_ini, h_fim, hrs, proj, desc, st_ps, ano_ap))
+                        applied += 1
+
+                in_desps = data.get('despesas', [])
+                for dp in in_desps:
+                    dt_dp = str(dp.get('DataDespesa') or '').strip()[:10]
+                    if not dt_dp:
+                        continue
+                    c_nome = (dp.get('NomeCliente') or dp.get('Projeto') or 'Geral').strip()
+                    cid = cli_map.get(c_nome.lower())
+                    if not cid:
+                        cur.execute("INSERT INTO Clientes (Nome, TipoPessoa, Ativo) VALUES (?, 'J', 1);", (c_nome,))
+                        cid = cur.lastrowid
+                        cli_map[c_nome.lower()] = cid
+                    val = float(dp.get('Valor') or 0)
+                    proj = (dp.get('Projeto') or c_nome).strip()
+                    desc = (dp.get('Descricao') or '').strip()
+                    st_ps = (dp.get('StatusPsoffice') or 'nao_lancado').strip()
+                    ano_dp = int(dp.get('Ano') or dt_dp.split('-')[0])
+
+                    cur.execute("""
+                    SELECT Id FROM Despesas
+                    WHERE DataDespesa = ? AND ABS(Valor - ?) < 0.01 AND LOWER(Projeto) = LOWER(?);
+                    """, (dt_dp, val, proj))
+                    ex_d = cur.fetchone()
+                    if ex_d:
+                        if client_id == 'windows-desktop-baseforte':
+                            cur.execute("UPDATE Despesas SET Descricao = ?, StatusPsoffice = ? WHERE Id = ?;", (desc, st_ps, ex_d['Id']))
+                    else:
+                        cur.execute("""
+                        INSERT INTO Despesas (ClienteId, DataDespesa, Valor, Projeto, Descricao, StatusPsoffice, Ano)
+                        VALUES (?, ?, ?, ?, ?, ?, ?);
+                        """, (cid, dt_dp, val, proj, desc, st_ps, ano_dp))
+                        applied += 1
+
+                in_fechs = data.get('fechamento', [])
+                for fm in in_fechs:
+                    ano_f = int(fm.get('Ano') or 0)
+                    mes_f = int(fm.get('Mes') or 0)
+                    if not ano_f or not mes_f:
+                        continue
+                    cur.execute("SELECT Id FROM FechamentoMensal WHERE Ano = ? AND Mes = ?;", (ano_f, mes_f))
+                    ex_f = cur.fetchone()
+                    if ex_f:
+                        if client_id == 'windows-desktop-baseforte':
+                            cur.execute("""
+                            UPDATE FechamentoMensal
+                            SET HorasUteis = ?, HorasTrabalhadas = ?, NumeroNF = ?, ValorHoras = ?, Despesas = ?,
+                                ValorTotalNF = ?, ValorHoraBase = ?, Adiantamento = ?, AliquotaImposto = ?
+                            WHERE Id = ?;
+                            """, (
+                                fm.get('HorasUteis', 168.0), fm.get('HorasTrabalhadas', 0.0), fm.get('NumeroNF'),
+                                fm.get('ValorHoras', 0.0), fm.get('Despesas', 0.0), fm.get('ValorTotalNF', 0.0),
+                                fm.get('ValorHoraBase', 88.0), fm.get('Adiantamento', 2500.0), fm.get('AliquotaImposto', 6.0),
+                                ex_f['Id']
+                            ))
+                    else:
+                        cur.execute("""
+                        INSERT INTO FechamentoMensal (Ano, Mes, HorasUteis, HorasTrabalhadas, NumeroNF, ValorHoras, Despesas, ValorTotalNF, ValorHoraBase, Adiantamento, AliquotaImposto)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        """, (
+                            ano_f, mes_f, fm.get('HorasUteis', 168.0), fm.get('HorasTrabalhadas', 0.0), fm.get('NumeroNF'),
+                            fm.get('ValorHoras', 0.0), fm.get('Despesas', 0.0), fm.get('ValorTotalNF', 0.0),
+                            fm.get('ValorHoraBase', 88.0), fm.get('Adiantamento', 2500.0), fm.get('AliquotaImposto', 6.0)
+                        ))
+                        applied += 1
+
                 conn.commit()
 
                 # Retorna dados atualizados filtrados pelo usuário com ultima_atualizacao
@@ -1236,6 +1449,11 @@ class CloudAssistantHandler(http.server.SimpleHTTPRequestHandler):
                 status_list = [dict(r) for r in cur.fetchall()]
                 cur.execute("SELECT id, nome, cor, borda, bg, ordem FROM tb_prioridades WHERE id_usuario = ? AND ativo = 1 ORDER BY ordem, id;", (uid,))
                 prio_list = [dict(r) for r in cur.fetchall()]
+
+                # Snapshot operacional de horas/despesas para reconciliação com Desktop (ASSISTPE)
+                clientes_cloud = horas_service.listar_clientes(conn, False)
+                apont_cloud = horas_service.listar_apontamentos(conn, False, limit=2000)
+                desp_cloud = horas_service.listar_despesas(conn, False, limit=500)
                 conn.close()
 
                 self._send_json({
@@ -1245,10 +1463,61 @@ class CloudAssistantHandler(http.server.SimpleHTTPRequestHandler):
                     "tarefas": tarefas,
                     "projetos": projetos,
                     "status": status_list,
-                    "prioridades": prio_list
+                    "prioridades": prio_list,
+                    "clientes": clientes_cloud,
+                    "apontamentos": apont_cloud,
+                    "despesas": desp_cloud
                 })
             except Exception as e:
                 self._send_json({"error": str(e)}, 500)
+
+        # ==================== POST CLOUD UNIFICADO: HORAS, DESPESAS, VOZ E FECHAMENTO ====================
+        elif clean_path in (
+            '/api/apontamentos', '/api/apontamentos/update', '/api/apontamentos/status',
+            '/api/apontamentos/delete', '/api/apontamentos/voz',
+            '/api/despesas', '/api/despesas/status', '/api/despesas/delete',
+            '/api/banco-horas/salvar'
+        ):
+            content_length = int(self.headers.get('Content-Length', 0))
+            body = self.rfile.read(content_length).decode('utf-8') if content_length > 0 else "{}"
+            try:
+                payload = json.loads(body)
+            except Exception:
+                payload = {}
+            conn = sqlite3.connect(DB_FILE)
+            try:
+                if clean_path == '/api/apontamentos':
+                    ok, msg, code = horas_service.criar_apontamento(conn, False, payload)
+                    self._send_json({"success": ok, "message": msg, "error": None if ok else msg}, code)
+                elif clean_path == '/api/apontamentos/update':
+                    ok, msg, code = horas_service.atualizar_apontamento(conn, False, payload)
+                    self._send_json({"success": ok, "message": msg, "error": None if ok else msg}, code)
+                elif clean_path == '/api/apontamentos/status':
+                    ok, msg = horas_service.atualizar_status_apontamento(conn, False, payload.get('id'), payload.get('status'))
+                    self._send_json({"success": ok, "message": msg}, 200 if ok else 400)
+                elif clean_path == '/api/apontamentos/delete':
+                    ok, msg = horas_service.excluir_apontamento(conn, False, payload.get('id'))
+                    self._send_json({"success": ok, "message": msg}, 200 if ok else 400)
+                elif clean_path == '/api/apontamentos/voz':
+                    texto = payload.get('texto') or ''
+                    res_obj, code = horas_service.processar_comando_voz(conn, False, texto)
+                    self._send_json(res_obj, code)
+                elif clean_path == '/api/despesas':
+                    ok, msg, code = horas_service.criar_despesa(conn, False, payload)
+                    self._send_json({"success": ok, "message": msg, "error": None if ok else msg}, code)
+                elif clean_path == '/api/despesas/status':
+                    ok, msg = horas_service.atualizar_status_despesa(conn, False, payload.get('id'), payload.get('status'))
+                    self._send_json({"success": ok, "message": msg}, 200 if ok else 400)
+                elif clean_path == '/api/despesas/delete':
+                    ok, msg = horas_service.excluir_despesa(conn, False, payload.get('id'))
+                    self._send_json({"success": ok, "message": msg}, 200 if ok else 400)
+                elif clean_path == '/api/banco-horas/salvar':
+                    ok, msg = horas_service.salvar_fechamento_mensal(conn, False, payload)
+                    self._send_json({"success": ok, "message": msg}, 200 if ok else 400)
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+            finally:
+                conn.close()
 
         else:
             self._send_json({"error": "Rota não encontrada"}, 404)
@@ -1277,8 +1546,11 @@ if __name__ == "__main__":
     print("Regra de recorrência: Corte diário às 04:00 (Brasília)")
     print("=" * 60)
 
-    socketserver.TCPServer.allow_reuse_address = True
-    with socketserver.TCPServer(("", PORT), CloudAssistantHandler) as httpd:
+    class ThreadingHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+        daemon_threads = True
+        allow_reuse_address = True
+
+    with ThreadingHTTPServer(("", PORT), CloudAssistantHandler) as httpd:
         try:
             httpd.serve_forever()
         except KeyboardInterrupt:

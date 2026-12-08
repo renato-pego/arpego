@@ -17,9 +17,13 @@ import http.server
 import socketserver
 import urllib.request
 import urllib.error
+from urllib.parse import urlparse, parse_qs
 import sqlite3
 import re
 from datetime import datetime, timezone, timedelta, date
+
+import horas_service
+import psoffice_service
 
 # Fuso Horário de Brasília (UTC-3) conforme diretriz global do projeto
 TZ_BR = timezone(timedelta(hours=-3))
@@ -283,6 +287,10 @@ def init_sqlserver_tables(conn):
     """)
 
     conn.commit()
+    try:
+        horas_service.init_horas_sqlserver_tables(conn)
+    except Exception as e_hs:
+        log_event(f"[SQL] Aviso ao verificar tabelas de horas/despesas: {e_hs}")
 
 def init_sqlite_fallback():
     """Garante funcionamento 100% stand-alone mesmo sem SQL Server ativo."""
@@ -358,6 +366,10 @@ def init_sqlite_fallback():
         ])
     conn.commit()
     conn.close()
+    try:
+        horas_service.init_horas_sqlite_tables(SQLITE_FALLBACK_FILE)
+    except Exception:
+        pass
 
 # ==================== MOTOR DE SINCRONIZAÇÃO COM A NUVEM ====================
 def sync_with_cloud(verbose=False):
@@ -425,6 +437,22 @@ def sync_with_cloud(verbose=False):
         cur.execute("SELECT nome, cor, borda, bg, ordem FROM tb_prioridades WHERE ativo = 1;")
         local_prio = [{"nome": r[0], "cor": r[1], "borda": r[2], "bg": r[3], "ordem": r[4]} for r in cur.fetchall()]
 
+        # Segunda Onda: coleta clientes, apontamentos, despesas e fechamento do ASSISTPE para a Nuvem
+        try:
+            local_clientes = horas_service.listar_clientes(conn, use_sql)
+            local_apontamentos = horas_service.listar_apontamentos(conn, use_sql, limit=2000)
+            local_despesas = horas_service.listar_despesas(conn, use_sql, limit=500)
+            tbl_fech = "dbo.FechamentoMensal" if use_sql else "FechamentoMensal"
+            cur.execute(f"SELECT Ano, Mes, HorasUteis, HorasTrabalhadas, NumeroNF, ValorHoras, Despesas, ValorTotalNF, ValorHoraBase, Adiantamento, AliquotaImposto FROM {tbl_fech};")
+            fech_cols = ["Ano", "Mes", "HorasUteis", "HorasTrabalhadas", "NumeroNF", "ValorHoras", "Despesas", "ValorTotalNF", "ValorHoraBase", "Adiantamento", "AliquotaImposto"]
+            local_fechamento = [
+                {k: (float(v) if v is not None and not isinstance(v, (int, float, str, bool)) else v) for k, v in zip(fech_cols, row)}
+                for row in cur.fetchall()
+            ]
+        except Exception as e_sync_h:
+            log_event(f"[SYNC] Aviso ao coletar horas/despesas locais: {e_sync_h}")
+            local_clientes, local_apontamentos, local_despesas, local_fechamento = [], [], [], []
+
         payload = {
             "client_id": "windows-desktop-baseforte",
             "tarefas": all_local_tarefas,
@@ -433,7 +461,11 @@ def sync_with_cloud(verbose=False):
             "dominios": {
                 "status": local_status,
                 "prioridades": local_prio
-            }
+            },
+            "clientes": local_clientes,
+            "apontamentos": local_apontamentos,
+            "despesas": local_despesas,
+            "fechamento": local_fechamento
         }
 
         # Despacha para Nuvem
@@ -449,7 +481,7 @@ def sync_with_cloud(verbose=False):
             }
         )
 
-        with urllib.request.urlopen(req, timeout=12) as resp:
+        with urllib.request.urlopen(req, timeout=25) as resp:
             res_json = json.loads(resp.read().decode('utf-8'))
 
         if not res_json.get("success"):
@@ -541,6 +573,43 @@ def sync_with_cloud(verbose=False):
             c_cod = c.get("codigo")
             if c_cod:
                 cur.execute("UPDATE tb_tarefas SET sync_pendente = 0 WHERE codigo = ? AND sync_pendente = 1;", (c_cod,))
+
+        # Segunda Onda: absorve apontamentos e despesas novos lançados pelo Celular (Nuvem -> ASSISTPE)
+        try:
+            for ap in res_json.get("apontamentos", []):
+                dt_ap = str(ap.get("DataApontamento") or "").strip()[:10]
+                if not dt_ap:
+                    continue
+                horas_service.criar_apontamento(conn, use_sql, {
+                    "nomeCliente": ap.get("NomeCliente") or ap.get("Projeto") or "Geral",
+                    "data": dt_ap,
+                    "horaInicio": ap.get("HoraInicio") or "",
+                    "horaFim": ap.get("HoraFim") or "",
+                    "horas": ap.get("HorasTrabalhadas") or 0,
+                    "projeto": ap.get("Projeto") or ap.get("NomeCliente") or "Geral",
+                    "descricao": ap.get("DescricaoTarefa") or "",
+                    "status": ap.get("StatusPsoffice") or "nao_lancado"
+                })
+            tbl_d = "dbo.Despesas" if use_sql else "Despesas"
+            date_d = "CONVERT(VARCHAR(10), DataDespesa, 120)" if use_sql else "DataDespesa"
+            for dp in res_json.get("despesas", []):
+                dt_dp = str(dp.get("DataDespesa") or "").strip()[:10]
+                val_dp = float(dp.get("Valor") or 0)
+                proj_dp = (dp.get("Projeto") or dp.get("NomeCliente") or "Geral").strip()
+                if not dt_dp or val_dp <= 0:
+                    continue
+                cur.execute(f"SELECT COUNT(*) FROM {tbl_d} WHERE {date_d} = ? AND ABS(Valor - ?) < 0.01 AND LOWER(Projeto) = LOWER(?);",
+                            (dt_dp, val_dp, proj_dp))
+                if cur.fetchone()[0] == 0:
+                    horas_service.criar_despesa(conn, use_sql, {
+                        "nomeCliente": dp.get("NomeCliente") or proj_dp,
+                        "data": dt_dp,
+                        "valor": val_dp,
+                        "projeto": proj_dp,
+                        "descricao": dp.get("Descricao") or ""
+                    })
+        except Exception as e_pull_h:
+            log_event(f"[SYNC] Aviso ao absorver horas/despesas da nuvem: {e_pull_h}")
 
         conn.commit()
         conn.close()
@@ -755,14 +824,127 @@ class DesktopRequestHandler(http.server.SimpleHTTPRequestHandler):
                 self._send_json([], 500)
             return
 
-        # Governança de Apontamentos de Horas (IADBMNG / PSOffice)
-        if clean_path == '/api/apontamentos':
+        # Governança de Apontamentos de Horas (Resumo p/ Banner da Aba Tarefas - ASSISTPE)
+        if clean_path == '/api/apontamentos/resumo':
             try:
                 import apontamentos_manager
                 res = apontamentos_manager.obter_status_apontamentos()
                 self._send_json(res)
             except Exception as e:
                 self._send_json({"status": "erro", "error": str(e)}, 500)
+            return
+
+        # ==================== ROTAS UNIFICADAS: HORAS, DESPESAS, BANCO DE HORAS E COFRE ====================
+        if clean_path == '/api/apontamentos':
+            qs = parse_qs(urlparse(self.path).query)
+            conn = get_db_connection()
+            use_sql = True if conn else False
+            if not conn:
+                conn = sqlite3.connect(SQLITE_FALLBACK_FILE)
+            try:
+                rows = horas_service.listar_apontamentos(
+                    conn, use_sql,
+                    ano=(qs.get('ano', [''])[0] or '').strip(),
+                    mes=(qs.get('mes', [''])[0] or '').strip(),
+                    cliente_id=(qs.get('clienteId', [''])[0] or '').strip(),
+                    limit=qs.get('limit', ['500'])[0]
+                )
+                self._send_json(rows)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            finally:
+                conn.close()
+            return
+
+        if clean_path == '/api/clientes':
+            conn = get_db_connection()
+            use_sql = True if conn else False
+            if not conn:
+                conn = sqlite3.connect(SQLITE_FALLBACK_FILE)
+            try:
+                self._send_json(horas_service.listar_clientes(conn, use_sql))
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            finally:
+                conn.close()
+            return
+
+        if clean_path == '/api/mes-corrente':
+            qs = parse_qs(urlparse(self.path).query)
+            conn = get_db_connection()
+            use_sql = True if conn else False
+            if not conn:
+                conn = sqlite3.connect(SQLITE_FALLBACK_FILE)
+            try:
+                data = horas_service.obter_mes_corrente(
+                    conn, use_sql,
+                    ano=qs.get('ano', [''])[0],
+                    mes=qs.get('mes', [''])[0]
+                )
+                self._send_json(data)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            finally:
+                conn.close()
+            return
+
+        if clean_path == '/api/banco-horas':
+            qs = parse_qs(urlparse(self.path).query)
+            conn = get_db_connection()
+            use_sql = True if conn else False
+            if not conn:
+                conn = sqlite3.connect(SQLITE_FALLBACK_FILE)
+            try:
+                data = horas_service.obter_banco_horas(conn, use_sql, ano=qs.get('ano', [''])[0])
+                self._send_json(data)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            finally:
+                conn.close()
+            return
+
+        if clean_path == '/api/despesas':
+            qs = parse_qs(urlparse(self.path).query)
+            conn = get_db_connection()
+            use_sql = True if conn else False
+            if not conn:
+                conn = sqlite3.connect(SQLITE_FALLBACK_FILE)
+            try:
+                rows = horas_service.listar_despesas(
+                    conn, use_sql,
+                    ano=(qs.get('ano', [''])[0] or '').strip(),
+                    mes=(qs.get('mes', [''])[0] or '').strip(),
+                    cliente_id=(qs.get('clienteId', [''])[0] or '').strip(),
+                    limit=qs.get('limit', ['200'])[0]
+                )
+                self._send_json(rows)
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+            finally:
+                conn.close()
+            return
+
+        if clean_path == '/api/config':
+            cfg = horas_service.load_horas_config()
+            cfg['dbEngine'] = 'mssql' if APP_RUNTIME_STATE.get('sql_ativo') else 'sqlite'
+            self._send_json(cfg)
+            return
+
+        if clean_path == '/api/credenciais':
+            conn = get_db_connection()
+            use_sql = True if conn else False
+            if not conn:
+                conn = sqlite3.connect(SQLITE_FALLBACK_FILE)
+            try:
+                cur = conn.cursor()
+                tbl = "dbo.tb_credenciais" if use_sql else "tb_credenciais"
+                cur.execute(f"SELECT id, categoria, titulo, usuario, senha_cifrada, iv, salt, observacoes FROM {tbl} ORDER BY categoria, titulo;")
+                cols = ['id', 'categoria', 'titulo', 'usuario', 'senha_cifrada', 'iv', 'salt', 'observacoes']
+                self._send_json([dict(zip(cols, r)) for r in cur.fetchall()])
+            except Exception as e:
+                self._send_json([], 200)
+            finally:
+                conn.close()
             return
 
         # Modos Locais (Base Forte e Sincronizado): Lê do banco local
@@ -1055,6 +1237,175 @@ class DesktopRequestHandler(http.server.SimpleHTTPRequestHandler):
             except Exception as e:
                 self._send_json({"success": False, "error": str(e)}, 500)
 
+        # ==================== POST UNIFICADO: HORAS, DESPESAS, VOZ, PSOFFICE, CONFIG, COFRE ====================
+        elif clean_path == '/api/apontamentos':
+            try:
+                ok, msg, code = horas_service.criar_apontamento(conn, use_sql, data)
+                self._send_json({"success": ok, "message": msg, "error": None if ok else msg}, code)
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/apontamentos/update':
+            try:
+                ok, msg, code = horas_service.atualizar_apontamento(conn, use_sql, data)
+                self._send_json({"success": ok, "message": msg, "error": None if ok else msg}, code)
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/apontamentos/status':
+            try:
+                ok, msg = horas_service.atualizar_status_apontamento(conn, use_sql, data.get('id'), data.get('status'))
+                self._send_json({"success": ok, "message": msg}, 200 if ok else 400)
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/apontamentos/delete':
+            try:
+                ok, msg = horas_service.excluir_apontamento(conn, use_sql, data.get('id'))
+                self._send_json({"success": ok, "message": msg}, 200 if ok else 400)
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/apontamentos/deduplicar':
+            try:
+                ok, msg = horas_service.deduplicar_apontamentos(conn, use_sql)
+                self._send_json({"success": ok, "message": msg})
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/apontamentos/voz':
+            try:
+                texto = data.get('texto') or (data.get('textos')[0] if isinstance(data.get('textos'), list) and data.get('textos') else '')
+                res_obj, code = horas_service.processar_comando_voz(conn, use_sql, texto)
+                self._send_json(res_obj, code)
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/banco-horas/salvar':
+            try:
+                ok, msg = horas_service.salvar_fechamento_mensal(conn, use_sql, data)
+                self._send_json({"success": ok, "message": msg}, 200 if ok else 400)
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/despesas':
+            try:
+                ok, msg, code = horas_service.criar_despesa(conn, use_sql, data)
+                self._send_json({"success": ok, "message": msg, "error": None if ok else msg}, code)
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/despesas/status':
+            try:
+                ok, msg = horas_service.atualizar_status_despesa(conn, use_sql, data.get('id'), data.get('status'))
+                self._send_json({"success": ok, "message": msg}, 200 if ok else 400)
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/despesas/delete':
+            try:
+                ok, msg = horas_service.excluir_despesa(conn, use_sql, data.get('id'))
+                self._send_json({"success": ok, "message": msg}, 200 if ok else 400)
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/config':
+            conn.close()
+            try:
+                saved_cfg = horas_service.save_horas_config(data)
+                saved_cfg['dbEngine'] = 'mssql' if APP_RUNTIME_STATE.get('sql_ativo') else 'sqlite'
+                self._send_json({"success": True, "message": "Configurações salvas com sucesso!", "config": saved_cfg})
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+
+        elif clean_path == '/api/psoffice/open-portal':
+            conn.close()
+            try:
+                cfg = horas_service.load_horas_config()
+                res = psoffice_service.open_portal_visual(cfg.get('psofficeUser'), cfg.get('psofficePass'), cfg.get('psofficeUrl') or 'https://psofficeapp.com.br')
+                self._send_json(res)
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e), "message": str(e)}, 500)
+
+        elif clean_path == '/api/psoffice/test-connection':
+            conn.close()
+            try:
+                cfg = horas_service.load_horas_config()
+                user = data.get('username') or cfg.get('psofficeUser')
+                pwd = data.get('password') or cfg.get('psofficePass')
+                url = data.get('url') or cfg.get('psofficeUrl') or 'https://psofficeapp.com.br'
+                res = psoffice_service.test_connection_visual(user, pwd, url)
+                self._send_json(res)
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e), "message": str(e)}, 500)
+
+        elif clean_path == '/api/psoffice/sync':
+            try:
+                res = psoffice_service.sincronizar_com_psoffice(
+                    conn, use_sql,
+                    tipo=data.get('tipo', 'apontamentos'),
+                    ano=data.get('ano'),
+                    mes=data.get('mes')
+                )
+                self._send_json(res)
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e), "message": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/credenciais':
+            try:
+                tbl = "dbo.tb_credenciais" if use_sql else "tb_credenciais"
+                cur.execute(f"""
+                INSERT INTO {tbl} (categoria, titulo, usuario, senha_cifrada, iv, salt, observacoes)
+                VALUES (?, ?, ?, ?, ?, ?, ?);
+                """, (
+                    (data.get('categoria') or 'Geral').strip(),
+                    (data.get('titulo') or '').strip(),
+                    (data.get('usuario') or '').strip(),
+                    data.get('senha_cifrada') or '',
+                    data.get('iv') or '',
+                    data.get('salt') or '',
+                    (data.get('observacoes') or '').strip()
+                ))
+                conn.commit()
+                self._send_json({"success": True})
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+            finally:
+                conn.close()
+
+        elif clean_path == '/api/credenciais/excluir':
+            try:
+                tbl = "dbo.tb_credenciais" if use_sql else "tb_credenciais"
+                cur.execute(f"DELETE FROM {tbl} WHERE id = ?;", (int(data.get('id')),))
+                conn.commit()
+                self._send_json({"success": True})
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+            finally:
+                conn.close()
+
         else:
             conn.close()
             self._send_json({"error": "Rota não encontrada"}, 404)
@@ -1192,9 +1543,12 @@ def start_desktop_gui():
     active_port = find_available_port(DESKTOP_PORT)
     log_event(f"Porta HTTP selecionada: {active_port}")
 
-    # 2. Sobe o servidor HTTP local
-    socketserver.TCPServer.allow_reuse_address = True
-    server = socketserver.TCPServer(("127.0.0.1", active_port), DesktopRequestHandler)
+    # 2. Sobe o servidor HTTP local multi-thread (evita bloqueios de heartbeat em sync/Playwright)
+    class ThreadingHTTPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
+        daemon_threads = True
+        allow_reuse_address = True
+
+    server = ThreadingHTTPServer(("127.0.0.1", active_port), DesktopRequestHandler)
     log_event(f"Servidor HTTP local ativo em http://127.0.0.1:{active_port}")
 
     t = threading.Thread(target=server.serve_forever, daemon=True)

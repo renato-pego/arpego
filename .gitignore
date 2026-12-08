@@ -14,3 +14,7 @@ __pycache__/
 .vscode/
 .idea/
 *.log
+
+# Credenciais locais e backups (nunca versionar)
+config_horas.json
+BKP IA/

@@ -116,5 +116,94 @@ BEGIN
 END
 GO
 
-PRINT 'Esquema ASSISTPE criado/verificado com sucesso!';
+-- =====================================================================
+-- 7. MÓDULO UNIFICADO: CLIENTES, APONTAMENTOS, DESPESAS E FECHAMENTO
+--    (Migrado de IADBMNG para ASSISTPE)
+-- =====================================================================
+
+IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'Clientes')
+BEGIN
+    CREATE TABLE dbo.Clientes (
+        Id INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        Nome NVARCHAR(150) NOT NULL,
+        TipoPessoa CHAR(1) NOT NULL DEFAULT 'J',
+        CpfCnpj VARCHAR(20) NULL,
+        Email VARCHAR(100) NULL,
+        Telefone VARCHAR(20) NULL,
+        Endereco NVARCHAR(200) NULL,
+        Cidade NVARCHAR(100) NULL,
+        UF CHAR(2) NULL,
+        DataCadastro DATETIME NOT NULL DEFAULT GETDATE(),
+        Ativo BIT NOT NULL DEFAULT 1
+    );
+END
+GO
+
+IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'ApontamentosHoras')
+BEGIN
+    CREATE TABLE dbo.ApontamentosHoras (
+        Id INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        ClienteId INT NULL,
+        DataApontamento DATE NOT NULL,
+        HoraInicio NVARCHAR(50) NULL,
+        HoraFim NVARCHAR(50) NULL,
+        HorasTrabalhadas FLOAT NOT NULL,
+        Projeto NVARCHAR(100) NOT NULL,
+        DescricaoTarefa NVARCHAR(MAX) NULL,
+        StatusPsoffice VARCHAR(20) NOT NULL DEFAULT 'nao_lancado',
+        Ano INT NOT NULL,
+        DataCadastro DATETIME NOT NULL DEFAULT GETDATE(),
+        CONSTRAINT FK_ApontamentosHoras_Clientes FOREIGN KEY (ClienteId) REFERENCES dbo.Clientes(Id)
+    );
+END
+GO
+
+IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'Despesas')
+BEGIN
+    CREATE TABLE dbo.Despesas (
+        Id INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        ClienteId INT NULL,
+        DataDespesa DATE NOT NULL,
+        Valor DECIMAL(18, 2) NOT NULL DEFAULT 0.00,
+        Projeto NVARCHAR(150) NOT NULL,
+        Descricao NVARCHAR(500) NULL,
+        StatusPsoffice VARCHAR(20) NOT NULL DEFAULT 'nao_lancado',
+        Ano INT NOT NULL,
+        DataCadastro DATETIME NOT NULL DEFAULT GETDATE(),
+        CONSTRAINT FK_Despesas_Clientes FOREIGN KEY (ClienteId) REFERENCES dbo.Clientes(Id)
+    );
+END
+GO
+
+IF NOT EXISTS (SELECT * FROM sys.tables WHERE name = 'FechamentoMensal')
+BEGIN
+    CREATE TABLE dbo.FechamentoMensal (
+        Id INT IDENTITY(1,1) NOT NULL PRIMARY KEY,
+        Ano INT NOT NULL,
+        Mes INT NOT NULL,
+        HorasUteis DECIMAL(18, 2) NOT NULL DEFAULT 168.0,
+        HorasTrabalhadas DECIMAL(18, 2) NOT NULL DEFAULT 0.0,
+        NumeroNF NVARCHAR(50) NULL,
+        ValorHoras DECIMAL(18, 2) NOT NULL DEFAULT 0.0,
+        Despesas DECIMAL(18, 2) NOT NULL DEFAULT 0.0,
+        ValorTotalNF DECIMAL(18, 2) NOT NULL DEFAULT 0.0,
+        ValorHoraBase DECIMAL(18, 2) NOT NULL DEFAULT 88.0,
+        Adiantamento DECIMAL(18, 2) NOT NULL DEFAULT 2500.0,
+        AliquotaImposto DECIMAL(18, 2) NOT NULL DEFAULT 6.0,
+        DataCadastro DATETIME NOT NULL DEFAULT GETDATE()
+    );
+END
+GO
+
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_Apontamentos_DataApontamento')
+    CREATE INDEX IX_Apontamentos_DataApontamento ON dbo.ApontamentosHoras(DataApontamento);
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_Apontamentos_ClienteId')
+    CREATE INDEX IX_Apontamentos_ClienteId ON dbo.ApontamentosHoras(ClienteId);
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_Despesas_DataDespesa')
+    CREATE INDEX IX_Despesas_DataDespesa ON dbo.Despesas(DataDespesa);
+IF NOT EXISTS (SELECT * FROM sys.indexes WHERE name = 'IX_Fechamento_AnoMes')
+    CREATE INDEX IX_Fechamento_AnoMes ON dbo.FechamentoMensal(Ano, Mes);
+GO
+
+PRINT 'Esquema ASSISTPE unificado criado/verificado com sucesso!';
 GO

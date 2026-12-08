@@ -126,17 +126,19 @@ flowchart TD
   - 🔴 **Crítico:** Mensagem sem resposta há mais de 8 horas (destaque em banner no topo do painel de tarefas).
 - **Varredura Contínua:** Thread silenciosa em segundo plano executada a cada 10 minutos no `app_windows.py`.
 
-### 3.8. Governança de Apontamentos de Horas (IADBMNG & PSOffice)
-- **Papel de Governança (Sem fusão de apps):** O Assistente Pessoal atua como **Auditor e Gerente Ativo de Apontamentos**, monitorando o banco `IADBMNG` (`localhost` MSSQL / SQLite) sem interferir no app `c:\IADBMNG`.
-- **Cobrança Ativa de Horas Diárias:** Monitora a meta diária (8.0h por dia útil). Se o usuário não tiver apontado o dia de hoje ou dias anteriores, emite alertas e sugestões imediatas.
-- **Sugestão de Lançamentos Baseada nas Tarefas:** Relaciona as frentes executadas no dia (ex: `#024` Boa, `#025` IFF, `#026` IFF) e propõe o rateio e descritivo exato para preenchimento ágil.
-- **Auditoria de PSOffice:** Sinaliza lançamentos com status `sem_tarefa` ou `nao_lancado` para evitar retrabalho no fechamento mensal.
+### 3.8. Módulo Unificado de Apontamentos de Horas, Despesas, Banco de Horas & PSOffice (`ASSISTPE`)
+- **Unificação Completa (07/12/2026):** O antigo aplicativo paralelo `Tarefas e Despesas` (`C:\IADBMNG` + banco `IADBMNG`) foi absorvido integralmente pelo **ARPego Desktop** (`app_windows.py` na porta `5050` + `painel_desktop.html` + `horas_ui.js`), operando **100% em Python** sobre o banco único **`ASSISTPE`** (SQL Server via `pyodbc` + fallback SQLite `assistpe_desktop.db`).
+- **Módulos Integrados:**
+  - `horas_service.py`: CRUD de Clientes, Apontamentos (anti-duplicidade), Despesas, Grelha Mês Corrente (Estilo Excel com feriados SP/BR), Banco de Horas & Fechamento Mensal (14 colunas + NF + Imposto 6%) e configurações (`config_horas.json`).
+  - `voice_nlp.py`: Reconhecimento de voz local (Push-to-Talk tecla `G`) com pré-processamento, datas relativas e fuzzy matching (Levenshtein).
+  - `psoffice_service.py`: Automação Playwright em Python (usando Edge/Chrome nativo, sem `node_modules` no OneDrive) para abertura do portal, teste de login e sincronização/reconciliação bidirecional com o PSOffice.
+- **Segunda Onda Concluída (07/12/2026):** Cloud/Mobile PWA (`app.py`, `painel.html`, `sw.js` v10) agora inclui as abas **⏱️ Horas**, **💸 Despesas** e **🏛️ Banco de Horas** com cache local (0ms), fila offline (`arpego_horas_offline_queue`) e sincronização bidirecional completa (`ASSISTPE` Desktop ⇄ `assistpe.db` Render ⇄ PWA Celular) na rota `POST /api/sync`.
 
 ---
 
 ## 📊 4. Estrutura de Dados e Esquema de Tabelas
 
-### 4.1. SQLite Cloud (`assistpe.db`) & SQL Server (`ASSISTPE`)
+### 4.1. SQLite Cloud (`assistpe.db`) & SQL Server Unificado (`ASSISTPE`)
 - **`tb_projetos`:** `id`, `nome`, `sigla`, `tipo` (Profissional / Pessoal).
 - **`tb_tarefas`:**
   - `id`, `codigo` (`#001` profissional, `#P01` pessoal)
@@ -148,7 +150,10 @@ flowchart TD
 - **`tb_sugestoes_tarefas`:** `id`, `email_entry_id`, `titulo`, `projeto`, `prioridade`, `tipo`, `resumo`, `status`, `data_criacao`.
 - **`tb_credenciais`:** `id`, `categoria`, `titulo`, `usuario`, `senha_cifrada`, `iv`, `salt`, `observacoes`.
 - **`tb_historico`:** `id`, `codigo_tarefa`, `descricao`, `data_hora`.
-- **`tb_historico`:** `id`, `codigo_tarefa`, `descricao`, `data_hora`.
+- **`Clientes`** *(unificada no `ASSISTPE`)*: `Id`, `Nome`, `TipoPessoa`, `CpfCnpj`, `Email`, `Telefone`, `Endereco`, `Cidade`, `UF`, `DataCadastro`, `Ativo`.
+- **`ApontamentosHoras`** *(unificada no `ASSISTPE`)*: `Id`, `ClienteId`, `DataApontamento`, `HoraInicio`, `HoraFim`, `HorasTrabalhadas`, `Projeto`, `DescricaoTarefa`, `StatusPsoffice`, `Ano`, `DataCadastro`.
+- **`Despesas`** *(unificada no `ASSISTPE`)*: `Id`, `ClienteId`, `DataDespesa`, `Valor`, `Projeto`, `Descricao`, `StatusPsoffice`, `Ano`, `DataCadastro`.
+- **`FechamentoMensal`** *(unificada no `ASSISTPE`)*: `Id`, `Ano`, `Mes`, `HorasUteis`, `HorasTrabalhadas`, `NumeroNF`, `ValorHoras`, `Despesas`, `ValorTotalNF`, `ValorHoraBase`, `Adiantamento`, `AliquotaImposto`, `DataCadastro`.
 
 ---
 
@@ -156,18 +161,20 @@ flowchart TD
 
 | ID | Frente / Cliente | Tarefa | Prioridade | Status | Observações |
 |:---:|:---|:---|:---:|:---:|:---|
-| **#024** | Boa | Criação do Follow UP sem EIC | Alta | 🔵 Em andamento | Criar novo módulo de importação. Indo muito bem. |
-| **#025** | IFF Brasil / México | Refatorar ABAP interface de pedido | Alta | 🔵 Em andamento | Apareceu um erro na interface de pedido. Refatorar e debugar rotina. |
-| **#026** | IFF Brasil / México | Erro na carga do TXT da Krom | Alta | 🔵 Em andamento | Investigar e corrigir erro na carga do TXT da despachante Krom. |
-| **#018** | Caldic | Atualizar produção | Alta | 🔵 Em andamento | Deploy em produção. |
-| **#022** | Caldic | Refatorar integração de pedidos | Alta | Não iniciada | Campo posição não foi preenchido na integração. |
-| **#007** | IFF México | Validar lançamentos contábeis com Joel | Alta | Aguardando | Alinhamento com Joel. |
-| **#010** | IFF Brasil/México | Carregar tabela de vias de Transporte | Média | Aguardando dados | Aguardando planilha. |
-| **#011** | IFF Brasil/México | Buscar DOC CFIN com erro | Alta | Aguardando retorno | Detalhes com usuários. |
+| **#025** | IFF Brasil / México | Refatorar ABAP interface de pedido | Alta (Foco 1) | 🔴 Foco Imediato | **FOCO TOTAL DE HOJE:** Erro na interface de pedido. Refatorar e debugar rotina ABAP. |
+| **#026** | IFF Brasil / México | Erro na carga do TXT da Krom | Alta | 🟢 Em testes | Em testes! Aguardando validação dos usuários. |
+| **#007** | IFF México | Validar lançamentos contábeis com Joel | Alta | ⚪ Na fila | Alinhamento com Joel. |
+| **#010** | IFF Brasil/México | Carregar tabela de vias de Transporte | Média | 🟡 Aguardando dados | Aguardando planilha para carga. |
+| **#011** | IFF Brasil/México | Buscar DOC CFIN com erro | Alta | 🟡 Aguardando retorno | Detalhes com usuários. |
+| **#024** | Boa Comex | Criação do Follow UP sem EIC | Alta | 🔵 Em andamento | Novo módulo de importação + Demanda adicional: mover resultado para WEB. |
+| **#018** | Caldic | Atualizar produção (Subir ajustes para PRD) | Alta | 🟡 Aguardando cliente | **ÚNICA PENDÊNCIA RESTANTE DA CALDIC:** Todas as pendências de desenvolvimento/integração foram finalizadas em 30/10. Aguardando autorização/resposta do cliente para subir para produção. |
+| **#029** | FACCHINI | Atendimento e suporte a partir das 09:00 | Alta | 🟡 Aguardando convite | Call com Maria realizada em 28/10. Aguardando e-mail com convite da reunião com consultor SAP. |
+| **#016** | Unimed | Nota Fiscal - SF1100L (Entrada de NF) | Média | ⏸️ Stand-by | Atuação pausada até segunda ordem (foco transferido para IFF). |
+| **#015** | Unimed | Correção da interface de fornecedores com MV | Média | ⏸️ Stand-by | Atuação pausada até segunda ordem (foco transferido para IFF). |
+| **#033** | Unimed | Cadastro de Produtos: produtos com rastro (Protheus ➔ MV) | Média | ✅ Encerrada | Encerrada em 30/10: assumida e transferida para outra pessoa da equipe. |
+| **#035** | Unimed | MIT (Especificação Técnica / Integração) | Baixa | ✅ Encerrada | Encerrada em 30/10: assumida e transferida para outra pessoa da equipe. |
+| **#017** | Eurofarma | Aplicar melhorias da Caldic | Média | Aguardando Caldic | Replicar após estabilização na Caldic. |
 | **#003** | IFF Argentina | Ativar e-mail de data de chegada (ZS) | Média | ✅ Concluída | Validada em produção! E-mail disparado com sucesso (Processo A015300020115). |
 | **#004** | IFF Brasil/México | Código e descrição do Material no e-mail (ZS) | Média | ✅ Concluída | Validada em produção! Código e descrição exibidos no e-mail do ZS. |
-| **#015** | Unimed | Correção da interface de fornecedores com MV | Alta | 🟢 Em testes | Aguardando testes MV. |
-| **#016** | Unimed | Interface de NF com 2 pedidos | Alta | 🟢 Em testes | Validação de múltiplos pedidos. |
-| **#017** | Eurofarma | Aplicar melhorias da Caldic | Média | Aguardando Caldic | Replicar após estabilização. |
-| **#P01** | Pessoal | Fazer Duolingo | Média | 🔄 Diária (04h) | Concluída hoje. Próximo ciclo: 23/10 04:00. |
-| **#P02** | Pessoal | Caminhada, calistênica | Alta | 🔄 Diária (04h) | Concluída hoje. Próximo ciclo: 23/10 04:00. |
+| **#P01** | Pessoal | Fazer Duolingo | Média | ⏳ Pendente hoje | Manter a ofensiva diária de lições. |
+| **#P02** | Pessoal | Caminhada, calistênica | Alta | ⏳ Pendente hoje | Ciclo diário de 28/10. |

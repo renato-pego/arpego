@@ -1,9 +1,10 @@
-// ARPego - Service Worker Offline-First (v9)
-const CACHE_NAME = 'arpego-pwa-v9';
+// ARPego - Service Worker Offline-First (v10 - Unificado com Horas, Despesas e Banco de Horas)
+const CACHE_NAME = 'arpego-pwa-v10';
 const PRECACHE_ASSETS = [
   '/',
   '/painel',
   '/painel.html',
+  '/horas_ui.js',
   '/manifest.json',
   '/icon.svg'
 ];

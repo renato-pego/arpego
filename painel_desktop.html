@@ -21,7 +21,7 @@
       --purple: #a855f7;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { background-color: var(--bg); color: var(--text); padding: 14px; max-width: 1050px; margin: 0 auto; -webkit-font-smoothing: antialiased; }
+    body { background-color: var(--bg); color: var(--text); padding: 14px; max-width: 1320px; margin: 0 auto; -webkit-font-smoothing: antialiased; }
     
     header { padding: 10px 4px 14px 4px; border-bottom: 1px solid var(--card-border); margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
     h1 { font-size: 1.25rem; font-weight: 800; color: #fff; }
@@ -40,9 +40,35 @@
     .btn-sync:disabled { opacity: 0.6; cursor: wait; }
 
     /* Top Main Tabs */
-    .main-nav { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 16px; }
-    .main-tab { background: var(--card-bg); border: 1px solid var(--card-border); color: var(--text-muted); padding: 10px; border-radius: 12px; font-size: 0.9rem; font-weight: 700; text-align: center; cursor: pointer; transition: 0.2s; }
+    .main-nav { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .main-tab { flex: 1 1 135px; background: var(--card-bg); border: 1px solid var(--card-border); color: var(--text-muted); padding: 9px 10px; border-radius: 12px; font-size: 0.84rem; font-weight: 700; text-align: center; cursor: pointer; transition: 0.2s; white-space: nowrap; }
     .main-tab.active { background: var(--primary); color: #0f172a; border-color: var(--primary); }
+
+    /* Módulo Unificado de Horas, Despesas e Banco de Horas */
+    .h-card { background: var(--card-bg); border: 1px solid var(--card-border); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+    .h-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .h-summary-bar { background: #0f172a; border: 1px solid var(--card-border); border-radius: 10px; padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 14px; align-items: center; justify-content: space-between; font-size: 0.78rem; margin-bottom: 12px; }
+    .h-table-wrap { overflow-x: auto; max-height: 540px; overflow-y: auto; border: 1px solid var(--card-border); border-radius: 10px; background: #0f172a80; }
+    .h-table { width: 100%; border-collapse: collapse; font-size: 0.82rem; text-align: left; }
+    .h-table thead { position: sticky; top: 0; z-index: 5; background: #0f172a; color: #94a3b8; font-size: 0.72rem; text-transform: uppercase; }
+    .h-table th, .h-table td { padding: 9px 10px; border-bottom: 1px solid #33415580; vertical-align: middle; }
+    .h-table tbody tr:hover { background: #33415540; }
+    .h-status-sel { font-size: 0.72rem; font-weight: 700; padding: 3px 8px; border-radius: 999px; border: 1px solid #475569; cursor: pointer; outline: none; }
+    .h-st-ok { background: #052e16; color: #4ade80; border-color: #16a34a; }
+    .h-st-sem { background: #422006; color: #facc15; border-color: #ca8a04; }
+    .h-st-nao { background: #1e293b; color: #cbd5e1; border-color: #475569; }
+    .h-btn { border: none; border-radius: 8px; padding: 7px 12px; font-size: 0.78rem; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; transition: 0.15s; white-space: nowrap; }
+    .h-btn-green { background: #10b981; color: #052e16; }
+    .h-btn-green:hover { background: #34d399; }
+    .h-btn-blue { background: #0284c7; color: #fff; }
+    .h-btn-blue:hover { background: #0369a1; }
+    .h-btn-indigo { background: #4f46e5; color: #fff; }
+    .h-btn-amber { background: #d97706; color: #fff; }
+    .h-btn-rose { background: #9f123940; color: #fda4af; border: 1px solid #e11d4880; }
+    .h-desp-grid { display: grid; grid-template-columns: 320px 1fr; gap: 14px; }
+    @media (max-width: 900px) { .h-desp-grid { grid-template-columns: 1fr; } }
+    .h-bh-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
+    @media (max-width: 800px) { .h-bh-kpis { grid-template-columns: repeat(2, 1fr); } }
 
     /* Metrics */
     .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 14px; }
@@ -218,18 +244,46 @@
       </div>
       <span id="badge-db-status" class="badge-desktop badge-sql-ok">🟢 SQL Server (ASSISTPE)</span>
     </div>
-    <div style="display: flex; align-items: center; gap: 8px;">
-      <span class="badge-desktop" style="background: #1e293b; color: #38bdf8; border: 1px solid #0284c7;">👤 Renato</span>
-      <button id="btn-sync-cloud" class="btn-sync" onclick="triggerCloudSync()">🔄 Sincronizar Nuvem</button>
-      <a href="https://arpego-9p4x.onrender.com/" target="_blank" class="btn-icon" style="text-decoration: none; padding: 6px 10px;" title="Abrir Hub na Nuvem">☁️ Nuvem</a>
+    <div style="display: flex; align-items: center; flex-wrap: wrap; gap: 8px;">
+      <div style="display:flex; align-items:center; gap:5px; background:#0f172a; border:1px solid var(--card-border); padding:4px 8px; border-radius:8px; font-size:0.78rem;">
+        <span style="color:var(--text-muted); font-weight:600;">Comp.:</span>
+        <select id="hSelectAno" onchange="onCompetenciaChange()" style="background:transparent; color:#fff; border:none; font-weight:700; outline:none; cursor:pointer;">
+          <option value="" style="background:#0f172a;">Todos Anos</option>
+          <option value="2026" selected style="background:#0f172a;">2026</option>
+          <option value="2025" style="background:#0f172a;">2025</option>
+          <option value="2024" style="background:#0f172a;">2024</option>
+        </select>
+        <select id="hSelectMes" onchange="onCompetenciaChange()" style="background:transparent; color:#fff; border:none; font-weight:700; outline:none; cursor:pointer;">
+          <option value="" style="background:#0f172a;">Todos Meses</option>
+          <option value="1" style="background:#0f172a;">Jan</option>
+          <option value="2" style="background:#0f172a;">Fev</option>
+          <option value="3" style="background:#0f172a;">Mar</option>
+          <option value="4" style="background:#0f172a;">Abr</option>
+          <option value="5" style="background:#0f172a;">Mai</option>
+          <option value="6" style="background:#0f172a;">Jun</option>
+          <option value="7" style="background:#0f172a;">Jul</option>
+          <option value="8" style="background:#0f172a;">Ago</option>
+          <option value="9" style="background:#0f172a;">Set</option>
+          <option value="10" style="background:#0f172a;">Out</option>
+          <option value="11" style="background:#0f172a;">Nov</option>
+          <option value="12" style="background:#0f172a;">Dez</option>
+        </select>
+      </div>
+      <button type="button" class="h-btn h-btn-rose" onmousedown="iniciarVozHoras()" onmouseup="pararVozHoras()" title="Segure G ou este botão para apontar por voz">🎙️ Segure G</button>
+      <button type="button" class="h-btn h-btn-amber" onclick="abrirPortalPsofficeUnificado()" title="Abrir portal PSOffice logado">🌐 PSOffice</button>
+      <button id="btn-sync-cloud" class="btn-sync" onclick="triggerCloudSync()">🔄 Sync Nuvem</button>
+      <a href="https://arpego-9p4x.onrender.com/" target="_blank" class="btn-icon" style="text-decoration: none; padding: 6px 10px;" title="Abrir Hub na Nuvem">☁️</a>
     </div>
   </header>
 
-  <!-- Top Main Tabs -->
+  <!-- Top Main Tabs (Hub Unificado ARPego + Horas/Despesas) -->
   <nav class="main-nav">
     <div class="main-tab active" id="tab-btn-tasks" onclick="switchMainTab('tasks')">📋 Tarefas</div>
+    <div class="main-tab" id="tab-btn-horas" onclick="switchMainTab('horas')">⏱️ Horas</div>
+    <div class="main-tab" id="tab-btn-despesas" onclick="switchMainTab('despesas')">💸 Despesas</div>
+    <div class="main-tab" id="tab-btn-banco-horas" onclick="switchMainTab('bancoHoras')">🏛️ Banco de Horas</div>
     <div class="main-tab" id="tab-btn-emails" onclick="switchMainTab('emails')">📬 E-mails & SLA <span id="badge-email-sla-count" style="display:none; background:#ef4444; color:#fff; font-size:0.7rem; font-weight:700; padding:1px 6px; border-radius:999px; margin-left:4px;">0</span></div>
-    <div class="main-tab" id="tab-btn-domains" onclick="switchMainTab('domains')">⚙️ Gerenciar Domínios</div>
+    <div class="main-tab" id="tab-btn-domains" onclick="switchMainTab('domains')">⚙️ Domínios & Config</div>
     <div class="main-tab" id="tab-btn-vault" onclick="switchMainTab('vault')">🔐 Cofre Seguro</div>
   </nav>
 
@@ -249,17 +303,18 @@
       </div>
     </div>
 
-    <!-- Card de Apontamento de Horas (IADBMNG / PSOffice) -->
-    <div id="apontamento-banner" style="background:#0f172a; border:1px solid #334155; border-left:4px solid #38bdf8; border-radius:10px; padding:10px 14px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+    <!-- Card de Apontamento de Horas (ASSISTPE / PSOffice) -->
+    <div id="apontamento-banner" onclick="switchMainTab('horas')" style="cursor:pointer; background:#0f172a; border:1px solid #334155; border-left:4px solid #38bdf8; border-radius:10px; padding:10px 14px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
       <div style="display:flex; align-items:center; gap:10px;">
         <span style="font-size:1.3rem;">⏱️</span>
         <div>
           <div style="font-size:0.85rem; font-weight:700; color:#fff;" id="apontamento-title">Horas de Hoje: <span id="apontamento-horas" style="color:#facc15;">0.0h / 8.0h</span></div>
-          <div style="font-size:0.75rem; color:#94a3b8;" id="apontamento-sub">IADBMNG / PSOffice • Foco ativo: Boa (#024) e IFF (#025, #026).</div>
+          <div style="font-size:0.75rem; color:#94a3b8;" id="apontamento-sub">Banco Unificado ASSISTPE / PSOffice • Clique para abrir apontamentos.</div>
         </div>
       </div>
       <div style="display:flex; align-items:center; gap:8px;">
         <span id="apontamento-badge" style="background:#854d0e30; color:#facc15; border:1px solid #eab308; font-size:0.75rem; font-weight:700; padding:3px 8px; border-radius:6px;">Pendente</span>
+        <span class="btn-icon" style="font-size:0.72rem; padding:3px 8px;">Abrir Horas →</span>
       </div>
     </div>
 
@@ -303,6 +358,164 @@
     <!-- Lista de Tarefas -->
     <div id="task-loading" style="text-align: center; color: var(--text-muted); padding: 30px; display: none;">Carregando tarefas locais...</div>
     <div class="tasks-grid" id="taskList"></div>
+  </section>
+
+  <!-- ==================== SEÇÃO UNIFICADA: APONTAMENTO DE HORAS ==================== -->
+  <section id="section-horas" style="display: none;">
+    <div class="h-card">
+      <div class="h-toolbar">
+        <button class="h-btn h-btn-green" onclick="abrirModalApontamentoHoras()">✏️ Novo Apontamento</button>
+        <select id="hModoVisualizacao" onchange="carregarApontamentosHoras()" class="filter-combo" style="flex:0 1 250px; padding:7px 10px; font-size:0.78rem; border-color:#ca8a0480; color:#fde68a;">
+          <option value="planilha_mes_corrente">📊 Grelha Mês Corrente (Estilo Excel)</option>
+          <option value="agrupado_dia" selected>📅 Agrupado por Dia (com Totais)</option>
+          <option value="resumo_dia">📊 Resumo Sintético por Dia</option>
+          <option value="lista_simples">📋 Lista Simples Contínua</option>
+        </select>
+        <select id="hFiltroCliente" onchange="filtrarTabelaHoras()" class="filter-combo" style="flex:0 1 180px; padding:7px 10px; font-size:0.78rem;">
+          <option value="TODOS">Todos os Clientes</option>
+        </select>
+        <select id="hFiltroStatus" onchange="filtrarTabelaHoras()" class="filter-combo" style="flex:0 1 160px; padding:7px 10px; font-size:0.78rem;">
+          <option value="TODOS">Todos os Status</option>
+          <option value="ok">🟢 LANÇADO</option>
+          <option value="sem_tarefa">🟡 SEM TAREFA</option>
+          <option value="nao_lancado">⚪ NÃO LANÇADO</option>
+        </select>
+        <input type="text" id="hFiltroBusca" oninput="filtrarTabelaHoras()" placeholder="Buscar projeto ou tarefa..." class="form-control" style="flex:1 1 180px; padding:7px 10px; font-size:0.78rem;">
+        <button class="h-btn h-btn-indigo" onclick="abrirModalExportarEmailHoras()">📧 Exportar E-mail</button>
+        <button class="h-btn h-btn-blue" onclick="sincronizarPsofficeUnificado('apontamentos')">🚀 Sync PSOffice</button>
+        <button class="btn-icon" onclick="carregarApontamentosHoras()" title="Recarregar">🔄</button>
+      </div>
+
+      <div class="h-summary-bar">
+        <div style="display:flex; flex-wrap:wrap; gap:14px;">
+          <span>📅 Dias: <strong id="hResDias" style="color:#fff;">0</strong></span>
+          <span>⏱️ Total: <strong id="hResTotal" style="color:#4ade80;">0.0h</strong></span>
+          <span>📊 Média: <strong id="hResMedia" style="color:#facc15;">0.0h/dia</strong></span>
+          <span>🟢 Lançados: <strong id="hResLanc" style="color:#4ade80;">0.0h (0)</strong></span>
+          <span>🟡 Sem Tarefa: <strong id="hResSem" style="color:#facc15;">0.0h (0)</strong></span>
+          <span>⚪ Não Lançados: <strong id="hResNao" style="color:#cbd5e1;">0.0h (0)</strong></span>
+        </div>
+        <span style="color:#94a3b8;">Exibidos: <strong id="hResQtd" style="color:#fff;">0</strong></span>
+      </div>
+
+      <div class="h-table-wrap">
+        <table class="h-table">
+          <thead id="hTabelaCabecalho"></thead>
+          <tbody id="hTabelaCorpo">
+            <tr><td colspan="7" style="text-align:center; padding:26px; color:#94a3b8;">Selecione a aba Horas para carregar.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div style="margin-top:10px; display:flex; justify-content:space-between; font-size:0.74rem; color:#94a3b8;">
+        <span>* Faturamento via <strong id="hLblEmpresaFat" style="color:#e2e8f0;">BOA Digital</strong></span>
+        <span style="color:#4ade80; font-family:monospace;">Banco Unificado: ASSISTPE</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SEÇÃO UNIFICADA: GESTÃO DE DESPESAS ==================== -->
+  <section id="section-despesas" style="display: none;">
+    <div class="h-desp-grid">
+      <div class="h-card">
+        <h2 style="font-size:1rem; font-weight:800; color:#fff; margin-bottom:12px;">💸 Lançar Nova Despesa</h2>
+        <div class="form-group">
+          <label>Data da Despesa</label>
+          <input type="date" id="hDespData" class="form-control">
+        </div>
+        <div class="form-group">
+          <label>Cliente / Empresa</label>
+          <input type="text" id="hDespCliente" list="dlClientesHoras" class="form-control" placeholder="Digite ou selecione...">
+        </div>
+        <div class="form-group">
+          <label>Projeto / Sub-item</label>
+          <input type="text" id="hDespProjeto" list="dlProjetosHoras" class="form-control" placeholder="Ex: Visita Técnica / Uber">
+        </div>
+        <div class="form-group">
+          <label>Valor R$</label>
+          <input type="number" step="0.01" min="0.01" id="hDespValor" class="form-control" placeholder="0.00">
+        </div>
+        <div class="form-group">
+          <label>Descrição / Justificativa</label>
+          <textarea id="hDespDesc" rows="3" class="form-control" placeholder="Uber, Hospedagem, Alimentação..."></textarea>
+        </div>
+        <button class="h-btn h-btn-amber" style="width:100%; justify-content:center; padding:10px;" onclick="salvarDespesaHoras()">💾 Registrar Despesa</button>
+      </div>
+
+      <div class="h-card">
+        <div class="h-toolbar" style="justify-content:space-between;">
+          <div>
+            <h2 style="font-size:1rem; font-weight:800; color:#fff;">🧾 Histórico de Despesas</h2>
+            <div style="font-size:0.75rem; color:#94a3b8;">Total: <strong id="hDespTotal" style="color:#facc15;">R$ 0,00</strong> • Registros: <strong id="hDespQtd" style="color:#fff;">0</strong></div>
+          </div>
+          <div style="display:flex; gap:8px;">
+            <input type="text" id="hDespFiltro" oninput="filtrarDespesasHoras()" placeholder="Buscar despesa..." class="form-control" style="width:170px; padding:6px 9px; font-size:0.78rem;">
+            <button class="h-btn h-btn-amber" onclick="sincronizarPsofficeUnificado('despesas')">🚀 Sync PSOffice</button>
+            <button class="btn-icon" onclick="carregarDespesasHoras()">🔄</button>
+          </div>
+        </div>
+        <div class="h-table-wrap">
+          <table class="h-table">
+            <thead>
+              <tr><th>Data</th><th>Cliente / Projeto</th><th style="text-align:right;">Valor</th><th>Descrição</th><th style="text-align:center;">Status PSOffice</th><th style="text-align:center;">Ação</th></tr>
+            </thead>
+            <tbody id="hDespTabelaCorpo"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== SEÇÃO UNIFICADA: BANCO DE HORAS & FECHAMENTO ==================== -->
+  <section id="section-banco-horas" style="display: none;">
+    <div class="h-bh-kpis">
+      <div class="metric-card">
+        <div class="metric-label">Saldo Banco de Horas (<span id="hBhAno">2026</span>)</div>
+        <div class="metric-num" id="hBhSaldoTotal">0.0h</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Horas Trab. / Úteis</div>
+        <div class="metric-num" id="hBhHorasTrab" style="font-size:1.15rem; color:#38bdf8;">0.0h / 0h</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Faturamento Bruto</div>
+        <div class="metric-num" id="hBhFatBruto" style="font-size:1.25rem; color:#c084fc;">R$ 0,00</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-label">Total Líquido NFs</div>
+        <div class="metric-num" id="hBhNfLiq" style="font-size:1.25rem; color:#facc15;">R$ 0,00</div>
+        <div id="hBhImp" style="font-size:0.7rem; color:#f87171; margin-top:2px;">Impostos (6%): R$ 0,00</div>
+      </div>
+    </div>
+
+    <div class="h-card">
+      <div class="h-toolbar" style="justify-content:space-between;">
+        <div>
+          <h2 style="font-size:1.05rem; font-weight:800; color:#fff;">🏛️ Fechamento Mensal &amp; Banco de Horas (14 Colunas)</h2>
+          <div style="font-size:0.75rem; color:#94a3b8;">Preencha o campo NF Num inline para salvar automaticamente no ASSISTPE.</div>
+        </div>
+        <div style="display:flex; gap:8px;">
+          <button class="h-btn h-btn-green" onclick="carregarBancoHorasUnificado()">🔄 Recalcular</button>
+          <button class="btn-icon" onclick="window.print()">🖨️ Imprimir / PDF</button>
+        </div>
+      </div>
+      <div class="h-table-wrap">
+        <table class="h-table" style="font-family:monospace; font-size:0.75rem;">
+          <thead>
+            <tr>
+              <th>Mês</th><th style="text-align:right;">H. Úteis</th><th style="text-align:right;">H. Trab</th>
+              <th style="text-align:right;">Saldo Mês</th><th style="text-align:right;">Banco</th>
+              <th style="text-align:right;">Vlr Horas</th><th style="text-align:right;">Despesas</th>
+              <th style="text-align:right;">Total Bruto</th><th style="text-align:right;">Adto.</th>
+              <th style="text-align:right; color:#facc15;">NF Líq.</th><th style="text-align:right;">NF Desp</th>
+              <th style="text-align:center;">NF Num</th><th style="text-align:right;">Var. Base</th>
+              <th style="text-align:right; color:#f87171;">Imposto 6%</th>
+            </tr>
+          </thead>
+          <tbody id="hBhTabelaCorpo"></tbody>
+          <tfoot id="hBhTabelaRodape"></tfoot>
+        </table>
+      </div>
+    </div>
   </section>
 
   <!-- ==================== SEÇÃO 2: GERENCIAR DOMÍNIOS (EXCLUSIVO DESKTOP) ==================== -->
@@ -356,6 +569,43 @@
           <!-- Preenchido dinamicamente -->
         </tbody>
       </table>
+    </div>
+
+    <!-- Configurações de Faturamento e PSOffice (Unificado) -->
+    <div class="domain-card">
+      <h2 style="font-size: 1.1rem; font-weight: 700; color: #fff; margin-bottom: 4px;">⚙️ Configurações de Faturamento &amp; PSOffice</h2>
+      <div style="font-size: 0.78rem; color: var(--text-muted); margin-bottom: 14px;">Parâmetros de valor-hora e credenciais para automação Playwright Python no banco único ASSISTPE.</div>
+      <div style="display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px;">
+        <div class="form-group">
+          <label>Empresa Principal</label>
+          <input type="text" id="cfgNomeEmpresa" class="form-control">
+        </div>
+        <div class="form-group">
+          <label>Empresa Faturadora (Via)</label>
+          <input type="text" id="cfgEmpresaFat" class="form-control">
+        </div>
+        <div class="form-group">
+          <label>Valor Hora Base (R$/h)</label>
+          <input type="number" step="0.5" id="cfgValorHora" class="form-control">
+        </div>
+        <div class="form-group">
+          <label>Usuário PSOffice</label>
+          <input type="text" id="cfgPsUser" class="form-control">
+        </div>
+        <div class="form-group">
+          <label>Senha PSOffice</label>
+          <input type="password" id="cfgPsPass" class="form-control">
+        </div>
+      </div>
+      <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-top:10px;">
+        <label style="display:flex; align-items:center; gap:6px; font-size:0.82rem; color:#facc15; cursor:pointer;">
+          <input type="checkbox" id="cfgPsVisual" checked> 👁️ Abrir navegador visível (Playwright) ao sincronizar PSOffice
+        </label>
+        <div style="display:flex; gap:8px;">
+          <button class="h-btn h-btn-amber" onclick="testarPsofficeUnificado()">⚡ Testar Conexão PSOffice</button>
+          <button class="h-btn h-btn-green" onclick="salvarConfigHoras()">💾 Salvar Configurações</button>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -638,6 +888,86 @@
     </div>
   </div>
 
+  <!-- Modais do Módulo Unificado de Horas -->
+  <datalist id="dlClientesHoras"></datalist>
+  <datalist id="dlProjetosHoras"></datalist>
+
+  <div id="modalApontamentoHoras" class="modal" onclick="if(event.target === this) fecharModalApontamentoHoras()">
+    <div class="modal-box" style="max-width: 500px;">
+      <div class="modal-title" id="hModalTitle">✏️ Novo Apontamento de Horas</div>
+      <input type="hidden" id="hFormId">
+      <div class="form-group">
+        <label>Data do Apontamento</label>
+        <input type="date" id="hFormData" class="form-control">
+      </div>
+      <div class="form-group">
+        <label>Cliente / Contrato</label>
+        <input type="text" id="hFormCliente" list="dlClientesHoras" class="form-control" placeholder="Digite ou selecione o cliente..." autocomplete="off">
+      </div>
+      <div class="form-group">
+        <label>Projeto / Sub-item</label>
+        <input type="text" id="hFormProjeto" list="dlProjetosHoras" class="form-control" placeholder="Ex: Suporte Pós Go-Live, Testes Integrados...">
+      </div>
+      <div style="display:grid; grid-template-columns: 1fr 1fr 1fr; gap:8px;">
+        <div class="form-group">
+          <label>Início</label>
+          <input type="time" id="hFormHoraInicio" value="08:00" class="form-control" oninput="hCalcHorarios('inicio','hForm')" onchange="hCalcHorarios('inicio','hForm')">
+        </div>
+        <div class="form-group">
+          <label>Fim</label>
+          <input type="time" id="hFormHoraFim" value="17:00" class="form-control" oninput="hCalcHorarios('fim','hForm')" onchange="hCalcHorarios('fim','hForm')">
+        </div>
+        <div class="form-group">
+          <label>Horas</label>
+          <input type="number" step="0.5" id="hFormHoras" value="8" class="form-control" oninput="hCalcHorarios('horas','hForm')" onchange="hCalcHorarios('horas','hForm')">
+        </div>
+      </div>
+      <div class="form-group">
+        <label>Descrição da Atividade</label>
+        <textarea id="hFormDescricao" rows="3" class="form-control" placeholder="Descreva as atividades realizadas..."></textarea>
+      </div>
+      <div class="form-group" id="hFormStatusGroup" style="display:none;">
+        <label>Status PSOffice</label>
+        <select id="hFormStatus" class="form-control">
+          <option value="nao_lancado">⚪ NÃO LANÇADO</option>
+          <option value="lancado">🟢 LANÇADO</option>
+          <option value="sem_tarefa">🟡 SEM TAREFA</option>
+        </select>
+      </div>
+      <div style="display:flex; gap:8px; margin-top:14px;">
+        <button class="vault-btn vault-btn-primary" style="background:#10b981; color:#052e16;" onclick="salvarApontamentoHoras()">💾 Salvar no ASSISTPE</button>
+        <button class="btn-icon" style="width:110px;" onclick="fecharModalApontamentoHoras()">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="modalExportarEmailHoras" class="modal" onclick="if(event.target === this) fecharModalExportarEmailHoras()">
+    <div class="modal-box" style="max-width: 720px;">
+      <div class="modal-title">📧 Exportar Apontamentos para E-mail / Excel</div>
+      <div style="display:flex; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
+        <select id="hExpFormato" onchange="gerarTextoEmailHoras()" class="filter-combo" style="flex:1;">
+          <option value="tabela">📋 Tabela Alinhada (Texto Puro)</option>
+          <option value="lista">• Lista Detalhada (Marcadores)</option>
+          <option value="resumo">📊 Resumo por Cliente</option>
+        </select>
+        <select id="hExpOrdem" onchange="gerarTextoEmailHoras()" class="filter-combo" style="flex:1;">
+          <option value="cliente_data_hora">🏢 Cliente ➔ Data ➔ Hora</option>
+          <option value="data_hora">📅 Data ➔ Hora</option>
+        </select>
+      </div>
+      <textarea id="hExpTextarea" readonly class="form-control" style="height:300px; font-family:monospace; font-size:0.75rem;"></textarea>
+      <div style="display:flex; justify-content:flex-end; gap:8px; margin-top:12px;">
+        <button class="btn-icon" onclick="fecharModalExportarEmailHoras()">Fechar</button>
+        <button class="h-btn h-btn-green" onclick="copiarTextoEmailHoras()">📋 Copiar Texto</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="hToastVoz" style="display:none; position:fixed; bottom:62px; right:20px; background:#0f172a; border:1px solid #10b981; color:#fff; padding:12px 16px; border-radius:12px; z-index:3500; box-shadow:0 8px 24px rgba(0,0,0,0.5); max-width:380px; font-size:0.82rem;">
+    <div style="font-weight:800; color:#4ade80; margin-bottom:4px;">🎙️ Comando por Voz (Tecla G)</div>
+    <div id="hVozTxt" style="font-family:monospace; color:#e2e8f0;">Ouvindo...</div>
+  </div>
+
   <div id="toast">✅ Concluído!</div>
 
   <script>
@@ -705,27 +1035,39 @@
     // ==================== ABAS PRINCIPAIS ====================
     function switchMainTab(tab) {
       document.querySelectorAll('.main-tab').forEach(b => b.classList.remove('active'));
-      document.getElementById('section-tasks').style.display = 'none';
-      document.getElementById('section-domains').style.display = 'none';
-      document.getElementById('section-vault').style.display = 'none';
-      const secEmails = document.getElementById('section-emails');
-      if (secEmails) secEmails.style.display = 'none';
+      const sections = ['section-tasks', 'section-horas', 'section-despesas', 'section-banco-horas', 'section-domains', 'section-vault', 'section-emails'];
+      sections.forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.style.display = 'none';
+      });
+
+      const activate = (btnId, secId) => {
+        const b = document.getElementById(btnId);
+        const s = document.getElementById(secId);
+        if (b) b.classList.add('active');
+        if (s) s.style.display = 'block';
+      };
 
       if (tab === 'tasks') {
-        document.getElementById('tab-btn-tasks').classList.add('active');
-        document.getElementById('section-tasks').style.display = 'block';
+        activate('tab-btn-tasks', 'section-tasks');
+      } else if (tab === 'horas') {
+        activate('tab-btn-horas', 'section-horas');
+        if (typeof carregarApontamentosHoras === 'function') carregarApontamentosHoras();
+      } else if (tab === 'despesas') {
+        activate('tab-btn-despesas', 'section-despesas');
+        if (typeof carregarDespesasHoras === 'function') carregarDespesasHoras();
+      } else if (tab === 'bancoHoras') {
+        activate('tab-btn-banco-horas', 'section-banco-horas');
+        if (typeof carregarBancoHorasUnificado === 'function') carregarBancoHorasUnificado();
       } else if (tab === 'domains') {
-        document.getElementById('tab-btn-domains').classList.add('active');
-        document.getElementById('section-domains').style.display = 'block';
+        activate('tab-btn-domains', 'section-domains');
         renderDomainsManagementUI();
+        if (typeof carregarConfigHoras === 'function') carregarConfigHoras();
       } else if (tab === 'emails') {
-        const btnEm = document.getElementById('tab-btn-emails');
-        if (btnEm) btnEm.classList.add('active');
-        if (secEmails) secEmails.style.display = 'block';
-        loadEmailsData();
+        activate('tab-btn-emails', 'section-emails');
+        if (typeof loadEmailsData === 'function') loadEmailsData();
       } else {
-        document.getElementById('tab-btn-vault').classList.add('active');
-        document.getElementById('section-vault').style.display = 'block';
+        activate('tab-btn-vault', 'section-vault');
       }
     }
 
@@ -1358,18 +1700,6 @@
       fetch('/api/heartbeat').catch(() => {});
     }
 
-    // Inicialização da Página
-    window.addEventListener('DOMContentLoaded', async () => {
-      sendHeartbeat();
-      setInterval(sendHeartbeat, 4000);
-      document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) sendHeartbeat();
-      });
-      window.addEventListener('focus', sendHeartbeat);
-
-      await updateConnectionStatusBadge();
-      await loadDominios();
-
     // ==================== MÓDULO DE E-MAILS & SLA ====================
     let allEmailsData = [];
     let currentEmailFilter = 'pendentes';
@@ -1584,10 +1914,10 @@
       } catch (e) {}
     }
 
-    // ==================== GOVERNANÇA DE APONTAMENTOS (IADBMNG) ====================
+    // ==================== GOVERNANÇA DE APONTAMENTOS (ASSISTPE) ====================
     async function checkApontamentosStatus() {
       try {
-        const res = await fetch('/api/apontamentos');
+        const res = await fetch('/api/apontamentos/resumo');
         const d = await res.json();
         if (d.status !== 'ok') return;
 
@@ -1620,11 +1950,23 @@
         }
 
         if (subEl && d.dias_pendentes && d.dias_pendentes.length > 0) {
-          subEl.innerHTML = `⚠️ <b>Atenção:</b> ${d.dias_pendentes.length} dia(s) anterior(es) incompleto(s) no IADBMNG. Sugestão: apontar Boa (#024) e IFF (#025, #026).`;
+          subEl.innerHTML = `⚠️ <b>Atenção:</b> ${d.dias_pendentes.length} dia(s) útil(eis) recente(s) incompleto(s) no ASSISTPE. Clique para lançar.`;
         }
       } catch (e) {}
     }
 
+    // Inicialização da Página
+    window.addEventListener('DOMContentLoaded', async () => {
+      sendHeartbeat();
+      setInterval(sendHeartbeat, 4000);
+      document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) sendHeartbeat();
+      });
+      window.addEventListener('focus', sendHeartbeat);
+
+      if (typeof initHorasModule === 'function') initHorasModule();
+      await updateConnectionStatusBadge();
+      await loadDominios();
       await loadTasks();
       await loadProjetos();
       await checkEmailAlerts();
@@ -1634,5 +1976,6 @@
       setInterval(checkApontamentosStatus, 60000);
     });
   </script>
+  <script src="/horas_ui.js"></script>
 </body>
 </html>
