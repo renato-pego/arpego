@@ -67,6 +67,7 @@ CLOUD_URL = os.environ.get("ARPEGO_CLOUD_URL", "https://arpego-9p4x.onrender.com
 
 DESKTOP_PORT = 5050
 LAST_HEARTBEAT = time.time()
+WINDOW_CLOSING_AT = None
 
 CACHED_CONN_STR = None
 
@@ -754,8 +755,9 @@ class DesktopRequestHandler(http.server.SimpleHTTPRequestHandler):
         return os.path.join(BASE_DIR, clean_path.lstrip('/'))
 
     def do_GET(self):
-        global LAST_HEARTBEAT
+        global LAST_HEARTBEAT, WINDOW_CLOSING_AT
         LAST_HEARTBEAT = time.time()
+        WINDOW_CLOSING_AT = None
         clean_path = self.path.split('?', 1)[0].split('#', 1)[0]
 
         if clean_path == '/api/heartbeat':
@@ -1063,9 +1065,14 @@ class DesktopRequestHandler(http.server.SimpleHTTPRequestHandler):
             super().do_GET()
 
     def do_POST(self):
-        global LAST_HEARTBEAT
-        LAST_HEARTBEAT = time.time()
+        global LAST_HEARTBEAT, WINDOW_CLOSING_AT
         clean_path = self.path.split('?', 1)[0].split('#', 1)[0]
+        if clean_path == '/api/window-closing':
+            WINDOW_CLOSING_AT = time.time()
+            self._send_json({"ok": True})
+            return
+        LAST_HEARTBEAT = time.time()
+        WINDOW_CLOSING_AT = None
         content_length = int(self.headers.get('Content-Length', 0))
         body = self.rfile.read(content_length).decode('utf-8') if content_length > 0 else "{}"
         try:
@@ -1682,18 +1689,22 @@ def start_desktop_gui():
     launch_standalone_window(url)
 
     # 4. Monitor de Ciclo de Vida por Heartbeat (Keep-Alive)
-    # Dá 45 segundos de carência inicial para renderização da página.
-    # Após isso, encerra se ficar 25 segundos sem receber heartbeat da janela.
-    log_event("Monitor de ciclo de vida (Heartbeat) iniciado.")
+    # - Se a janela disparar /api/window-closing (fechamento no X), encerra após 4s sem reload.
+    # - Em segundo plano/minimizada (Edge Sleeping Tabs / throttling), tolera até 30 min (1800s)
+    #   sem matar o servidor enquanto a janela permanecer aberta.
+    log_event("Monitor de ciclo de vida (Heartbeat inteligente) iniciado.")
     startup_grace = time.time() + 45
     try:
         while True:
             time.sleep(2)
             now = time.time()
+            if WINDOW_CLOSING_AT is not None and (now - WINDOW_CLOSING_AT) > 4:
+                log_event("Janela fechada pelo usuário (sinal /api/window-closing confirmado).")
+                break
             if now < startup_grace:
                 continue
-            if (now - LAST_HEARTBEAT) > 25:
-                log_event(f"Janela fechada pelo usuário (inatividade de heartbeat há {int(now - LAST_HEARTBEAT)}s).")
+            if (now - LAST_HEARTBEAT) > 1800:
+                log_event(f"Janela encerrada por inatividade prolongada de heartbeat ({int(now - LAST_HEARTBEAT)}s).")
                 break
     except (KeyboardInterrupt, SystemExit):
         pass

@@ -1734,8 +1734,12 @@
           badge.innerText = data.descricao || '🟢 Conectado';
         }
       } catch (e) {
-        badge.className = 'badge-desktop badge-sql-fallback';
-        badge.innerText = '⚡ Stand Alone Offline';
+        badge.className = 'badge-desktop';
+        badge.style.background = '#7f1d1d';
+        badge.style.color = '#fecaca';
+        badge.style.borderColor = '#ef4444';
+        badge.innerText = '🔴 Servidor local parado — reabra o atalho ARPego';
+        badge.title = 'O processo local (porta 5050) foi encerrado. Feche esta janela e abra o atalho ARPego novamente.';
       }
     }
 
@@ -1746,10 +1750,30 @@
       setTimeout(() => t.style.display = 'none', 3000);
     }
 
-    // Heartbeat Keep-Alive com o servidor local
+    // Heartbeat Keep-Alive com o servidor local + detecção de fechamento limpo
+    let desktopServerOfflineAlerted = false;
     function sendHeartbeat() {
-      fetch('/api/heartbeat').catch(() => {});
+      fetch('/api/heartbeat')
+        .then(r => {
+          if (r.ok && desktopServerOfflineAlerted) {
+            desktopServerOfflineAlerted = false;
+            updateConnectionStatusBadge();
+          }
+        })
+        .catch(() => {
+          if (!desktopServerOfflineAlerted) {
+            desktopServerOfflineAlerted = true;
+            updateConnectionStatusBadge();
+          }
+        });
     }
+
+    window.addEventListener('pagehide', () => {
+      try { navigator.sendBeacon('/api/window-closing', '{}'); } catch (e) {}
+    });
+    window.addEventListener('beforeunload', () => {
+      try { navigator.sendBeacon('/api/window-closing', '{}'); } catch (e) {}
+    });
 
     // ==================== MÓDULO DE E-MAILS & SLA ====================
     let allEmailsData = [];
@@ -2017,16 +2041,51 @@
         .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
     }
 
+    const ACESSOS_DRAFTS_KEY = 'arpego_acessos_notas_drafts';
+    function _getAcessosDrafts() {
+      try { return JSON.parse(localStorage.getItem(ACESSOS_DRAFTS_KEY) || '{}'); } catch (e) { return {}; }
+    }
+    function _setAcessosDraft(nome, texto) {
+      try {
+        const d = _getAcessosDrafts();
+        if (texto === null) delete d[nome];
+        else d[nome] = texto;
+        localStorage.setItem(ACESSOS_DRAFTS_KEY, JSON.stringify(d));
+      } catch (e) {}
+    }
+
     async function carregarAcessosDesktop() {
       try {
         const res = await fetch('/api/acessos');
         const data = await res.json();
         if (Array.isArray(data)) {
           acessosDesktopList = data;
+          // Recupera e salva automaticamente rascunhos locais pendentes caso o servidor tenha ficado fora
+          const drafts = _getAcessosDrafts();
+          const pendentes = Object.keys(drafts);
+          if (pendentes.length > 0) {
+            for (const nomeDraft of pendentes) {
+              const txtDraft = drafts[nomeDraft];
+              try {
+                const rSave = await fetch('/api/acessos/notas', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ nome: nomeDraft, texto: txtDraft })
+                });
+                const jSave = await rSave.json();
+                if (rSave.ok && jSave.success) {
+                  _setAcessosDraft(nomeDraft, null);
+                  const item = acessosDesktopList.find(x => x.nome === nomeDraft);
+                  if (item) item.observacoes = txtDraft;
+                  showToast(`💾 Observação pendente de "${nomeDraft}" salva no ASSISTPE!`);
+                }
+              } catch (e) {}
+            }
+          }
           renderAcessosDesktop();
         }
       } catch (e) {
-        showToast('❌ Erro ao carregar acessos locais.');
+        showToast('❌ Servidor local desconectado — reabra o atalho ARPego.');
       }
     }
 
@@ -2123,6 +2182,7 @@
     function agendarSalvarNotaAcesso(nome, texto, badgeId) {
       const p = acessosDesktopList.find(x => x.nome === nome);
       if (p) p.observacoes = texto;
+      _setAcessosDraft(nome, texto);
       const b = document.getElementById(badgeId);
       if (b) { b.textContent = 'Salvando...'; b.style.color = '#facc15'; }
       clearTimeout(acessosNotaTimers[nome]);
@@ -2133,13 +2193,25 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ nome, texto })
           });
-          const j = await res.json();
-          if (res.ok && j.success && b) {
-            b.textContent = '🔒 Salvo local';
-            b.style.color = '#4ade80';
+          const j = await res.json().catch(() => ({}));
+          if (res.ok && j.success) {
+            _setAcessosDraft(nome, null);
+            if (b) {
+              b.textContent = '🔒 Salvo local';
+              b.style.color = '#4ade80';
+            }
+          } else {
+            if (b) {
+              b.textContent = '❌ ' + (j.error || `Erro HTTP ${res.status}`);
+              b.style.color = '#f87171';
+            }
           }
         } catch (e) {
-          if (b) { b.textContent = '❌ Erro ao salvar'; b.style.color = '#f87171'; }
+          if (b) {
+            b.textContent = '❌ Servidor offline (reabra ARPego)';
+            b.style.color = '#f87171';
+          }
+          updateConnectionStatusBadge();
         }
       }, 500);
     }

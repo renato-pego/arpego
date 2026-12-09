@@ -335,6 +335,8 @@ def salvar_observacao_projeto(conn, use_sql, nome, texto):
     cur = conn.cursor()
     cur.execute(f"UPDATE {tbl} SET observacoes = ?, ultima_atualizacao = ? WHERE LOWER(nome) = LOWER(?);",
                 (str(texto or ""), now_val, nome_clean))
+    if cur.rowcount == 0:
+        return {"success": False, "error": f"Projeto '{nome_clean}' não encontrado na base local."}, 404
     conn.commit()
     return {"success": True}, 200
 
