@@ -1167,6 +1167,13 @@
       } catch (e) {}
     }
 
+    function isStatusConcluida(status) {
+      const norm = String(status || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+      if (norm === 'concluida') return true;
+      const conf = getStatusConfig(status);
+      return !!(conf && String(conf.nome || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim() === 'concluida');
+    }
+
     function sortTasks(tasks) {
       if (!Array.isArray(tasks)) return tasks;
       const statusOrder = {
@@ -1174,15 +1181,22 @@
         'pendente': 2,
         'aguardando retorno': 3,
         'não iniciada': 4,
+        'nao iniciada': 4,
         'liberado p/ testes': 5,
         'aguardando testes': 6,
         'em testes': 6,
-        'planejada': 7,
-        'concluída': 8
+        'planejada': 7
       };
       return tasks.sort((a, b) => {
-        const orderA = statusOrder[(a.status || '').toLowerCase().trim()] || 99;
-        const orderB = statusOrder[(b.status || '').toLowerCase().trim()] || 99;
+        // Regra mandatória: tarefas concluídas SEMPRE por último
+        const doneA = isStatusConcluida(a.status);
+        const doneB = isStatusConcluida(b.status);
+        if (doneA !== doneB) return doneA ? 1 : -1;
+
+        const keyA = (a.status || '').toLowerCase().trim();
+        const keyB = (b.status || '').toLowerCase().trim();
+        const orderA = statusOrder[keyA] || 50;
+        const orderB = statusOrder[keyB] || 50;
         if (orderA !== orderB) return orderA - orderB;
         return (a.codigo || '').localeCompare(b.codigo || '', undefined, { numeric: true });
       });

@@ -415,6 +415,10 @@ def init_db():
     conn.commit()
     conn.close()
     try:
+        cleanup_old_completed_tasks()
+    except Exception as e_cl:
+        print(f"[InitDB] Aviso ao expurgar tarefas concluidas >30d: {e_cl}")
+    try:
         horas_service.init_horas_sqlite_tables(DB_FILE)
     except Exception as e_hs:
         print(f"[InitDB] Aviso ao inicializar tabelas de horas/despesas: {e_hs}")
@@ -467,6 +471,61 @@ def create_new_user(login, nome, senha):
     conn.close()
     return {"id": new_uid, "login": login.strip(), "nome": nome.strip()}, None
 
+def parse_dt_br(val):
+    """Converte string/datetime para datetime naive (BRT) de forma segura."""
+    if not val:
+        return None
+    if isinstance(val, datetime):
+        return val.replace(tzinfo=None)
+    if isinstance(val, date):
+        return datetime.combine(val, datetime.min.time())
+    s = str(val).strip()
+    if not s or s.lower() in ('none', 'null', 'nan'):
+        return None
+    s = s.replace('T', ' ')
+    if '.' in s:
+        s = s.split('.')[0]
+    for fmt in ('%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M', '%Y-%m-%d'):
+        try:
+            return datetime.strptime(s, fmt)
+        except ValueError:
+            pass
+    return None
+
+def cleanup_old_completed_tasks(dias=30):
+    """Exclui automaticamente tarefas não recorrentes concluídas há mais de 30 dias sem alteração (BRT)."""
+    removed = []
+    try:
+        cutoff = get_now_br() - timedelta(days=dias)
+        conn = sqlite3.connect(DB_FILE)
+        cur = conn.cursor()
+        cur.execute("""
+        SELECT id, id_usuario, codigo, data_conclusao, ultima_atualizacao
+        FROM tb_tarefas
+        WHERE TRIM(COALESCE(status, '')) IN ('Concluída', 'concluída', 'Concluida', 'concluida', 'CONCLUÍDA', 'CONCLUIDA')
+          AND COALESCE(recorrencia_dias, 0) = 0;
+        """)
+        rows = cur.fetchall()
+        for tid, uid, cod, dt_conc_raw, dt_upd_raw in rows:
+            dt_conc = parse_dt_br(dt_conc_raw)
+            dt_upd = parse_dt_br(dt_upd_raw)
+            if not dt_conc and not dt_upd:
+                continue
+            ref_conc_ok = (dt_conc < cutoff) if dt_conc else True
+            ref_upd_ok = (dt_upd < cutoff) if dt_upd else True
+            if ref_conc_ok and ref_upd_ok:
+                cur.execute("DELETE FROM tb_tarefas WHERE id = ?;", (tid,))
+                cur.execute("INSERT INTO tb_historico (id_usuario, codigo_tarefa, descricao) VALUES (?, ?, ?);",
+                            (uid, cod, f"Auto-expurgo: tarefa concluída há mais de {dias} dias sem alteração."))
+                removed.append(cod)
+        if removed:
+            conn.commit()
+            print(f"[Cleanup >{dias}d] Removidas {len(removed)} tarefa(s): {', '.join(removed)}")
+        conn.close()
+    except Exception as e:
+        print(f"Erro no auto-expurgo de tarefas concluídas: {e}")
+    return removed
+
 def check_recurrence():
     """Verifica e reseta tarefas concluídas cujo horário de recorrência (corte às 04:00 BRT) já chegou."""
     try:
@@ -511,6 +570,7 @@ def check_recurrence():
         conn.close()
     except Exception as e:
         print(f"Erro ao verificar recorrência: {e}")
+    cleanup_old_completed_tasks(30)
 
 def recurrence_background_loop():
     """Worker em background que checa a cada 60s se o horário das 04:00 chegou."""
@@ -584,6 +644,7 @@ class CloudAssistantHandler(http.server.SimpleHTTPRequestHandler):
             LEFT JOIN tb_projetos p ON t.id_projeto = p.id
             WHERE t.id_usuario = ?
             ORDER BY 
+                CASE WHEN TRIM(COALESCE(t.status, '')) IN ('Concluída', 'concluída', 'Concluida', 'concluida', 'CONCLUÍDA', 'CONCLUIDA') THEN 1 ELSE 0 END,
                 CASE t.status 
                     WHEN 'Em andamento' THEN 1 
                     WHEN 'Pendente' THEN 2
@@ -1494,6 +1555,7 @@ class CloudAssistantHandler(http.server.SimpleHTTPRequestHandler):
                 LEFT JOIN tb_projetos p ON t.id_projeto = p.id
                 WHERE t.id_usuario = ?
                 ORDER BY 
+                    CASE WHEN TRIM(COALESCE(t.status, '')) IN ('Concluída', 'concluída', 'Concluida', 'concluida', 'CONCLUÍDA', 'CONCLUIDA') THEN 1 ELSE 0 END,
                     CASE t.status 
                         WHEN 'Em andamento' THEN 1 
                         WHEN 'Pendente' THEN 2

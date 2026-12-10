@@ -84,6 +84,8 @@ flowchart TD
 - **Tarefa de N Dias:** Retorna a **Pendente** após N dias, pontualmente às **04:00**.
 - **Indicação Visual:** Tarefas concluídas com recorrência exibem o selo: `🔄 Volta em DD/MM às 04:00`.
 - **Prevenção de Fuso:** Utilização estrita de `timezone(timedelta(hours=-3))` para impedir que o relógio UTC do Render faça a data virar às 21:00 do Brasil.
+- **Ordenação Mandatória (Concluídas por Último):** Tanto no SQL (`app.py`, `app_windows.py`) quanto na ordenação client-side (`sortTasks()` em `painel.html` e `painel_desktop.html`), tarefas com status `Concluída` são sempre exibidas ao final de todas as listagens, mesmo diante de status customizados.
+- **Auto-expurgo de Concluídas (> 30 dias sem alteração):** Tarefas não recorrentes (`recorrencia_dias = 0`) que permanecerem em `Concluída` por mais de **30 dias** após a data de conclusão e sem nenhuma alteração (`ultima_atualizacao` > 30 dias, horário de Brasília UTC-3) são excluídas automaticamente tanto no `ASSISTPE` (Desktop) quanto na Nuvem (Render), com registro em `tb_historico`.
 
 ### 3.2. Card de Filtros Compacto & Cumulativo (4 Elementos - Otimizado para Mobile)
 - Estrutura enxuta e econômica para telas de celular (altura mínima sem empilhar cards):
@@ -131,7 +133,7 @@ flowchart TD
 - **Módulos Integrados:**
   - `horas_service.py`: CRUD de Clientes, Apontamentos (anti-duplicidade), Despesas, Grelha Mês Corrente (Estilo Excel com feriados SP/BR), Banco de Horas & Fechamento Mensal (14 colunas + NF + Imposto 6%) e configurações (`config_horas.json`).
   - `psoffice_service.py`: Automação Playwright em Python (usando Edge/Chrome nativo, sem `node_modules` no OneDrive) para abertura do portal, teste de login e sincronização/reconciliação bidirecional com o PSOffice.
-- **Segunda Onda Concluída (07/12/2026):** Cloud/Mobile PWA (`app.py`, `painel.html`, `sw.js` v12) agora inclui as abas **⏱️ Horas**, **💸 Despesas**, **🏛️ Banco de Horas** e **🔗 Endereços** (somente consulta) com cache local (0ms), fila offline (`arpego_horas_offline_queue`) e sincronização na rota `POST /api/sync`. Opção de comando por voz removida das interfaces Desktop e Mobile (08/12/2026).
+- **Segunda Onda Concluída (07/12/2026):** Cloud/Mobile PWA (`app.py`, `painel.html`, `sw.js` v13) agora inclui as abas **⏱️ Horas**, **💸 Despesas**, **🏛️ Banco de Horas** e **🔗 Endereços** (somente consulta) com cache local (0ms), fila offline (`arpego_horas_offline_queue`) e sincronização na rota `POST /api/sync`. Opção de comando por voz removida das interfaces Desktop e Mobile (08/12/2026).
 
 ### 3.9. Módulo Unificado de Acessos & Projetos de Clientes (ex-`ClienteIndex`)
 - **Absorção do `ClienteIndex` (`C:\Protheus`, porta `8765`):** Integrado diretamente ao **ARPego Desktop** (`acessos_service.py`, aba **🔗 Acessos** em `painel_desktop.html`) sobre a tabela `tb_acessos_projetos` no `ASSISTPE`, dispensando o servidor PowerShell separado na porta `8765`.

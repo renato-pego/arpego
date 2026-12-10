@@ -297,6 +297,10 @@ def init_sqlserver_tables(conn):
         acessos_service.init_acessos_sqlserver_tables(conn)
     except Exception as e_ac:
         log_event(f"[SQL] Aviso ao verificar tabela tb_acessos_projetos: {e_ac}")
+    try:
+        cleanup_old_completed_tasks(conn, True, dias=30)
+    except Exception as e_cl:
+        log_event(f"[CLEANUP] Aviso no expurgo de tarefas concluídas: {e_cl}")
 
 def init_sqlite_fallback():
     """Garante funcionamento 100% stand-alone mesmo sem SQL Server ativo."""
@@ -380,6 +384,59 @@ def init_sqlite_fallback():
         acessos_service.init_acessos_sqlite_tables(SQLITE_FALLBACK_FILE, include_observacoes=True)
     except Exception:
         pass
+    try:
+        conn_cl = sqlite3.connect(SQLITE_FALLBACK_FILE)
+        cleanup_old_completed_tasks(conn_cl, False, dias=30)
+        conn_cl.close()
+    except Exception:
+        pass
+
+def cleanup_old_completed_tasks(conn, use_sql, dias=30):
+    """
+    Exclui automaticamente tarefas não recorrentes com status 'Concluída' há mais de 30 dias
+    e sem alteração (ultima_atualizacao também > 30 dias), no fuso horário de Brasília (UTC-3).
+    """
+    removed = []
+    try:
+        cutoff = get_now_br() - timedelta(days=dias)
+        cur = conn.cursor()
+        if use_sql:
+            cur.execute("""
+            SELECT id, codigo, data_conclusao, CONVERT(VARCHAR(19), ultima_atualizacao, 120)
+            FROM tb_tarefas
+            WHERE LOWER(LTRIM(RTRIM(COALESCE(status, '')))) IN ('concluída', 'concluida')
+              AND COALESCE(recorrencia_dias, 0) = 0;
+            """)
+        else:
+            cur.execute("""
+            SELECT id, codigo, data_conclusao, ultima_atualizacao
+            FROM tb_tarefas
+            WHERE TRIM(COALESCE(status, '')) IN ('Concluída', 'concluída', 'Concluida', 'concluida', 'CONCLUÍDA', 'CONCLUIDA')
+              AND COALESCE(recorrencia_dias, 0) = 0;
+            """)
+        rows = cur.fetchall()
+        for tid, cod, dt_conc_raw, dt_upd_raw in rows:
+            dt_conc = normalize_dt(dt_conc_raw)
+            dt_upd = normalize_dt(dt_upd_raw)
+            if not dt_conc and not dt_upd:
+                continue
+            ref_conc_ok = (dt_conc < cutoff) if dt_conc else True
+            ref_upd_ok = (dt_upd < cutoff) if dt_upd else True
+            if ref_conc_ok and ref_upd_ok:
+                cur.execute("DELETE FROM tb_tarefas WHERE id = ?;", (tid,))
+                if use_sql:
+                    try:
+                        cur.execute("INSERT INTO tb_historico (codigo_tarefa, descricao) VALUES (?, ?);",
+                                    (cod, f"Auto-expurgo: tarefa concluída há mais de {dias} dias sem alteração."))
+                    except Exception:
+                        pass
+                removed.append(cod)
+        if removed:
+            conn.commit()
+            log_event(f"[CLEANUP >{dias}d] {len(removed)} tarefa(s) concluída(s) removida(s) automaticamente: {', '.join(removed)}")
+    except Exception as e:
+        log_event(f"[CLEANUP] Aviso ao expurgar tarefas concluídas: {e}")
+    return removed
 
 # ==================== MOTOR DE SINCRONIZAÇÃO COM A NUVEM ====================
 def sync_with_cloud(verbose=False):
@@ -395,6 +452,7 @@ def sync_with_cloud(verbose=False):
         else:
             init_sqlite_fallback()
 
+        cleanup_old_completed_tasks(conn, use_sql, dias=30)
         cur = conn.cursor()
 
         # Coleta todas as tarefas locais com carimbo de data/hora para reconciliação LWW
@@ -629,6 +687,7 @@ def sync_with_cloud(verbose=False):
         except Exception as e_pull_h:
             log_event(f"[SYNC] Aviso ao absorver horas/despesas da nuvem: {e_pull_h}")
 
+        cleanup_old_completed_tasks(conn, use_sql, dias=30)
         conn.commit()
         conn.close()
         return True, "Sincronização concluída com sucesso!"
@@ -973,6 +1032,7 @@ class DesktopRequestHandler(http.server.SimpleHTTPRequestHandler):
             if not conn:
                 conn = sqlite3.connect(SQLITE_FALLBACK_FILE)
 
+            cleanup_old_completed_tasks(conn, use_sql, dias=30)
             cur = conn.cursor()
             if use_sql:
                 cur.execute("""
@@ -982,6 +1042,7 @@ class DesktopRequestHandler(http.server.SimpleHTTPRequestHandler):
                 FROM tb_tarefas t
                 LEFT JOIN tb_projetos p ON t.id_projeto = p.id
                 ORDER BY 
+                    CASE WHEN LOWER(LTRIM(RTRIM(COALESCE(t.status, '')))) IN ('concluída', 'concluida') THEN 1 ELSE 0 END,
                     CASE t.status 
                         WHEN 'Em andamento' THEN 1 
                         WHEN 'Pendente' THEN 2
@@ -1003,6 +1064,7 @@ class DesktopRequestHandler(http.server.SimpleHTTPRequestHandler):
                 FROM tb_tarefas t
                 LEFT JOIN tb_projetos p ON t.id_projeto = p.id
                 ORDER BY 
+                    CASE WHEN TRIM(COALESCE(t.status, '')) IN ('Concluída', 'concluída', 'Concluida', 'concluida', 'CONCLUÍDA', 'CONCLUIDA') THEN 1 ELSE 0 END,
                     CASE t.status 
                         WHEN 'Em andamento' THEN 1 
                         WHEN 'Pendente' THEN 2
@@ -1191,11 +1253,18 @@ class DesktopRequestHandler(http.server.SimpleHTTPRequestHandler):
             proj_id = row[0] if row else 1
 
             now_dt = get_now_br() if use_sql else get_now_br().strftime('%Y-%m-%d %H:%M:%S')
+            cur.execute("SELECT data_conclusao FROM tb_tarefas WHERE codigo = ?;", (cod,))
+            old_row = cur.fetchone()
+            old_d_conc = old_row[0] if old_row else None
+            if st.lower() in ('concluída', 'concluida'):
+                d_conc_edit = old_d_conc if old_d_conc else (get_now_br().strftime('%Y-%m-%dT%H:%M:%S'))
+            else:
+                d_conc_edit = None
             cur.execute("""
             UPDATE tb_tarefas 
-            SET titulo = ?, id_projeto = ?, tipo = ?, prioridade = ?, status = ?, recorrencia_dias = ?, observacoes = ?, sync_pendente = 1, ultima_atualizacao = ?
+            SET titulo = ?, id_projeto = ?, tipo = ?, prioridade = ?, status = ?, recorrencia_dias = ?, observacoes = ?, data_conclusao = ?, sync_pendente = 1, ultima_atualizacao = ?
             WHERE codigo = ?;
-            """, (tit, proj_id, tipo, prio, st, rec, obs, now_dt, cod))
+            """, (tit, proj_id, tipo, prio, st, rec, obs, d_conc_edit, now_dt, cod))
             conn.commit()
             conn.close()
             self._send_json({"success": True, "codigo": cod})
