@@ -991,8 +991,28 @@ async function carregarBancoHorasUnificado() {
     const mesNow = new Date().getMonth() + 1;
     const anoNow = new Date().getFullYear();
 
+    const cF = r.saldoBancoHoras >= 0 ? '#4ade80' : '#f87171';
+    const totalRowHtml = `
+      <tr style="background:#0f172a; font-weight:800; border-bottom:2px solid #475569;">
+        <td>TOTAL ${ano}</td>
+        <td style="text-align:right;">${r.totalHorasUteis.toFixed(1)}</td>
+        <td style="text-align:right; color:#38bdf8;">${r.totalHorasTrabalhadas.toFixed(1)}</td>
+        <td style="text-align:right; color:${cF};">${r.saldoBancoHoras > 0 ? '+' : ''}${r.saldoBancoHoras.toFixed(1)}</td>
+        <td style="text-align:right; color:${cF};">${r.saldoBancoHoras > 0 ? '+' : ''}${r.saldoBancoHoras.toFixed(1)}</td>
+        <td style="text-align:right;">${moeda(r.totalBruto - r.totalDespesas)}</td>
+        <td style="text-align:right; color:#c084fc;">${moeda(r.totalDespesas)}</td>
+        <td style="text-align:right; color:#fff;">${moeda(r.totalBruto)}</td>
+        <td style="text-align:right;">-</td>
+        <td style="text-align:right; color:#facc15;">${moeda(r.totalLiquidoNF)}</td>
+        <td style="text-align:right;">-</td>
+        <td style="text-align:center;">-</td>
+        <td style="text-align:right;">-</td>
+        <td style="text-align:right; color:#f87171;">${moeda(r.totalImposto)}</td>
+      </tr>`;
+
     if (tbody) {
-      tbody.innerHTML = data.meses.map(m => {
+      const mesesOrdenados = [...data.meses].sort((a, b) => (Number(b.mes) || 0) - (Number(a.mes) || 0));
+      const mesesRowsHtml = mesesOrdenados.map(m => {
         const isAt = (m.mes === mesNow && String(ano) === String(anoNow));
         const cS = m.saldoMes >= 0 ? '#4ade80' : '#f87171';
         const cA = m.saldoAcumulado >= 0 ? '#4ade80' : '#f87171';
@@ -1019,27 +1039,11 @@ async function carregarBancoHorasUnificado() {
             <td style="text-align:right; color:#f87171;">${moeda(m.imposto)}</td>
           </tr>`;
       }).join('');
+      tbody.innerHTML = totalRowHtml + mesesRowsHtml;
     }
 
     if (tfoot) {
-      const cF = r.saldoBancoHoras >= 0 ? '#4ade80' : '#f87171';
-      tfoot.innerHTML = `
-        <tr style="background:#0f172a; font-weight:800; border-top:2px solid #475569;">
-          <td>TOTAL ${ano}</td>
-          <td style="text-align:right;">${r.totalHorasUteis.toFixed(1)}</td>
-          <td style="text-align:right; color:#38bdf8;">${r.totalHorasTrabalhadas.toFixed(1)}</td>
-          <td style="text-align:right; color:${cF};">${r.saldoBancoHoras > 0 ? '+' : ''}${r.saldoBancoHoras.toFixed(1)}</td>
-          <td style="text-align:right; color:${cF};">${r.saldoBancoHoras > 0 ? '+' : ''}${r.saldoBancoHoras.toFixed(1)}</td>
-          <td style="text-align:right;">${moeda(r.totalBruto - r.totalDespesas)}</td>
-          <td style="text-align:right; color:#c084fc;">${moeda(r.totalDespesas)}</td>
-          <td style="text-align:right; color:#fff;">${moeda(r.totalBruto)}</td>
-          <td style="text-align:right;">-</td>
-          <td style="text-align:right; color:#facc15;">${moeda(r.totalLiquidoNF)}</td>
-          <td style="text-align:right;">-</td>
-          <td style="text-align:center;">-</td>
-          <td style="text-align:right;">-</td>
-          <td style="text-align:right; color:#f87171;">${moeda(r.totalImposto)}</td>
-        </tr>`;
+      tfoot.innerHTML = '';
     }
   } catch (e) {
     console.warn('[BancoHoras] Erro:', e);

@@ -204,6 +204,65 @@ def test_connection_visual(username, password, base_url='https://psofficeapp.com
                 pass
 
 
+def _wait_msg_salvar(page, comentario_sel=None, timeout_ms=8000):
+    """Aguarda a confirmação AJAX do PSOffice (#msgSalvar .l-salvo / .l-erro)."""
+    cond_com = ""
+    if comentario_sel:
+        cond_com = f" && (!document.querySelector('{comentario_sel}') || document.querySelector('{comentario_sel}').readOnly === false)"
+    try:
+        page.wait_for_function(
+            f"() => !!document.querySelector('#msgSalvar .l-salvo, #msgSalvar .l-erro'){cond_com}",
+            timeout=timeout_ms,
+        )
+    except Exception:
+        page.wait_for_timeout(800)
+
+
+def _salvar_linha_inout(page, sfx, hora_ini, hora_fim, descricao):
+    """Preenche início, fim e comentário via handlers AJAX nativos do PSOffice e valida persistência."""
+    for sel, val in ((f"#hrInicio{sfx}", hora_ini or '08:00'), (f"#hrFim{sfx}", hora_fim or '12:00')):
+        page.evaluate("""({sel, val}) => {
+            const el = document.querySelector(sel);
+            if (!el) return;
+            const msg = document.querySelector('#msgSalvar');
+            if (msg) msg.innerHTML = '';
+            el.value = val;
+            if (typeof salvaApontamentoInOut === 'function') {
+                salvaApontamentoInOut(el);
+            } else {
+                el.dispatchEvent(new Event('change', {bubbles: true}));
+                el.dispatchEvent(new Event('blur', {bubbles: true}));
+            }
+        }""", {"sel": sel, "val": val})
+        _wait_msg_salvar(page)
+        page.wait_for_timeout(250)
+
+    if descricao and page.query_selector(f"#comentario{sfx}"):
+        page.evaluate("""({sel, desc}) => {
+            const el = document.querySelector(sel);
+            if (!el) return;
+            const msg = document.querySelector('#msgSalvar');
+            if (msg) msg.innerHTML = '';
+            el.readOnly = false;
+            el.value = desc;
+            if (typeof salvarComentarioInOut === 'function') {
+                salvarComentarioInOut(el);
+            } else {
+                el.dispatchEvent(new Event('blur', {bubbles: true}));
+            }
+        }""", {"sel": f"#comentario{sfx}", "desc": descricao})
+        _wait_msg_salvar(page, comentario_sel=f"#comentario{sfx}", timeout_ms=10000)
+        page.wait_for_timeout(250)
+
+    page.reload(wait_until='domcontentloaded', timeout=25000)
+    page.wait_for_timeout(700)
+    return page.evaluate("""({sfx}) => {
+        const ini = document.querySelector('#hrInicio' + sfx);
+        const fim = document.querySelector('#hrFim' + sfx);
+        return !!(ini && ini.value && ini.value.trim() && fim && fim.value && fim.value.trim());
+    }""", {"sfx": sfx})
+
+
 def _ler_apontamentos_mes(page, base_url, ano, mes):
     total_days = calendar.monthrange(ano, mes)[1]
     today = _get_now_br()
@@ -442,16 +501,18 @@ def sincronizar_com_psoffice(conn, use_sql, tipo='apontamentos', ano=None, mes=N
 
                         if target_id:
                             sfx = target_id.replace('hrInicio', '')
-                            page.fill(f"#{target_id}", item['HoraInicio'] or '08:00')
-                            page.fill(f"#hrFim{sfx}", item['HoraFim'] or '12:00')
-                            if page.query_selector(f"#comentario{sfx}"):
-                                page.fill(f"#comentario{sfx}", item['DescricaoTarefa'])
-                            save_btn = page.query_selector('input[name="button_UpdateInOut"], #button_UpdateInOut, input[value="Salvar"], button:has-text("Salvar")')
-                            if save_btn:
-                                save_btn.click()
-                                page.wait_for_timeout(2000)
-                            cur.execute(f"UPDATE {tbl_a} SET StatusPsoffice = 'lancado' WHERE Id = ?;", (item['Id'],))
-                            synced_count += 1
+                            saved_ok = _salvar_linha_inout(
+                                page,
+                                sfx,
+                                item['HoraInicio'] or '08:00',
+                                item['HoraFim'] or '12:00',
+                                item['DescricaoTarefa'],
+                            )
+                            if saved_ok:
+                                cur.execute(f"UPDATE {tbl_a} SET StatusPsoffice = 'lancado' WHERE Id = ?;", (item['Id'],))
+                                synced_count += 1
+                            else:
+                                cur.execute(f"UPDATE {tbl_a} SET StatusPsoffice = 'pendente' WHERE Id = ?;", (item['Id'],))
                         else:
                             cur.execute(f"UPDATE {tbl_a} SET StatusPsoffice = 'sem_tarefa' WHERE Id = ?;", (item['Id'],))
                             sem_tarefa_count += 1
