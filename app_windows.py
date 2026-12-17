@@ -1109,6 +1109,17 @@ class DesktopRequestHandler(http.server.SimpleHTTPRequestHandler):
             finally:
                 conn.close()
 
+        elif clean_path == '/api/acessos/navegadores':
+            try:
+                cfg = horas_service.load_horas_config()
+                self._send_json({
+                    "selecionado": cfg.get("acessosBrowser") or "default",
+                    "customPath": cfg.get("acessosBrowserCustomPath") or "",
+                    "navegadores": acessos_service.detectar_navegadores_disponiveis(),
+                })
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+
         elif clean_path == '/api/dominios':
             conn = get_db_connection()
             if not conn: conn = sqlite3.connect(SQLITE_FALLBACK_FILE)
@@ -1572,6 +1583,21 @@ class DesktopRequestHandler(http.server.SimpleHTTPRequestHandler):
             conn.close()
             try:
                 res_obj, code = acessos_service.executar_alvo_local(data.get('url') or data.get('path') or '')
+                self._send_json(res_obj, code)
+            except Exception as e:
+                self._send_json({"success": False, "error": str(e)}, 500)
+
+        elif clean_path == '/api/acessos/abrir-link':
+            conn.close()
+            try:
+                cfg = horas_service.load_horas_config()
+                browser_id = data.get('browser') if data.get('browser') is not None else (cfg.get('acessosBrowser') or 'default')
+                custom_path = data.get('customPath') if data.get('customPath') is not None else (cfg.get('acessosBrowserCustomPath') or '')
+                res_obj, code = acessos_service.abrir_link_navegador(
+                    data.get('url') or '',
+                    browser_id=browser_id,
+                    custom_path=custom_path,
+                )
                 self._send_json(res_obj, code)
             except Exception as e:
                 self._send_json({"success": False, "error": str(e)}, 500)

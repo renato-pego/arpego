@@ -212,6 +212,16 @@ async function carregarConfigHoras() {
     setVal('cfgPsPass', cfg.psofficePass || '');
     const chkVis = document.getElementById('cfgPsVisual');
     if (chkVis) chkVis.checked = cfg.psofficeVisualBrowser !== false;
+    const selAcBr = document.getElementById('cfgAcessosBrowser');
+    if (selAcBr) {
+      const brVal = cfg.acessosBrowser || 'default';
+      if (Array.from(selAcBr.options).some(o => o.value === brVal)) selAcBr.value = brVal;
+      const inAcCustom = document.getElementById('cfgAcessosBrowserCustomPath');
+      if (inAcCustom) inAcCustom.value = cfg.acessosBrowserCustomPath || '';
+      if (typeof toggleCfgCustomBrowser === 'function') toggleCfgCustomBrowser();
+      const selTopAc = document.getElementById('acessos-browser-select');
+      if (selTopAc && Array.from(selTopAc.options).some(o => o.value === brVal)) selTopAc.value = brVal;
+    }
     const lblFat = document.getElementById('hLblEmpresaFat');
     if (lblFat) lblFat.innerText = cfg.empresaFaturamento || 'BOA Digital';
   } catch (e) {}
@@ -226,6 +236,11 @@ async function salvarConfigHoras() {
     psofficePass: document.getElementById('cfgPsPass')?.value || '',
     psofficeVisualBrowser: !!document.getElementById('cfgPsVisual')?.checked
   };
+  const selAcBr = document.getElementById('cfgAcessosBrowser');
+  if (selAcBr) {
+    payload.acessosBrowser = selAcBr.value || 'default';
+    payload.acessosBrowserCustomPath = (document.getElementById('cfgAcessosBrowserCustomPath')?.value || '').trim().replace(/^"|"$/g, '');
+  }
   try {
     const res = await fetch('/api/config', {
       method: 'POST',
@@ -236,6 +251,7 @@ async function salvarConfigHoras() {
     if (res.ok && d.success) {
       hToast('✅ Configurações de Faturamento & PSOffice salvas!');
       carregarConfigHoras();
+      if (typeof carregarNavegadoresAcessos === 'function') carregarNavegadoresAcessos();
     } else {
       alert('❌ Erro ao salvar: ' + (d.error || 'Falha desconhecida'));
     }

@@ -14,8 +14,10 @@ ARPego Unificado - Serviço de Acessos & Projetos de Clientes (ex-ClienteIndex)
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
+import webbrowser
 from datetime import datetime, timedelta, timezone
 
 TZ_BR = timezone(timedelta(hours=-3))
@@ -376,3 +378,180 @@ def executar_alvo_local(target_path):
     else:
         os.startfile(full)
     return {"success": True, "path": full}, 200
+
+
+# ==================== SELEÇÃO DE NAVEGADOR (ACESSOS DESKTOP) ====================
+
+_BROWSER_CATALOG = [
+    {
+        "id": "chrome",
+        "nome": "Google Chrome",
+        "exes": ["chrome.exe"],
+        "paths": [
+            r"%ProgramFiles%\Google\Chrome\Application\chrome.exe",
+            r"%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe",
+            r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe",
+        ],
+    },
+    {
+        "id": "edge",
+        "nome": "Microsoft Edge",
+        "exes": ["msedge.exe"],
+        "paths": [
+            r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe",
+            r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe",
+            r"%LOCALAPPDATA%\Microsoft\Edge\Application\msedge.exe",
+        ],
+    },
+    {
+        "id": "firefox",
+        "nome": "Mozilla Firefox",
+        "exes": ["firefox.exe"],
+        "paths": [
+            r"%ProgramFiles%\Mozilla Firefox\firefox.exe",
+            r"%ProgramFiles(x86)%\Mozilla Firefox\firefox.exe",
+            r"%LOCALAPPDATA%\Mozilla Firefox\firefox.exe",
+        ],
+    },
+    {
+        "id": "brave",
+        "nome": "Brave",
+        "exes": ["brave.exe"],
+        "paths": [
+            r"%ProgramFiles%\BraveSoftware\Brave-Browser\Application\brave.exe",
+            r"%ProgramFiles(x86)%\BraveSoftware\Brave-Browser\Application\brave.exe",
+            r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe",
+        ],
+    },
+    {
+        "id": "opera",
+        "nome": "Opera / Opera GX",
+        "exes": ["opera.exe", "launcher.exe"],
+        "paths": [
+            r"%LOCALAPPDATA%\Programs\Opera\opera.exe",
+            r"%LOCALAPPDATA%\Programs\Opera GX\opera.exe",
+            r"%ProgramFiles%\Opera\opera.exe",
+            r"%ProgramFiles%\Opera\launcher.exe",
+        ],
+    },
+    {
+        "id": "vivaldi",
+        "nome": "Vivaldi",
+        "exes": ["vivaldi.exe"],
+        "paths": [
+            r"%LOCALAPPDATA%\Vivaldi\Application\vivaldi.exe",
+            r"%ProgramFiles%\Vivaldi\Application\vivaldi.exe",
+        ],
+    },
+]
+
+
+def _lookup_app_paths_windows(exe_name):
+    """Consulta App Paths no Registro do Windows sem exigir winreg fora do Windows."""
+    if os.name != "nt":
+        return None
+    try:
+        import winreg
+        subkey = rf"SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{exe_name}"
+        for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+            try:
+                with winreg.OpenKey(hive, subkey) as k:
+                    val, _ = winreg.QueryValueEx(k, None)
+                    candidate = str(val or "").strip().strip('"')
+                    if candidate and os.path.isfile(candidate):
+                        return candidate
+            except OSError:
+                continue
+    except Exception:
+        pass
+    return None
+
+
+def _find_browser_exe_windows(entry):
+    for raw_p in entry.get("paths", []):
+        expanded = os.path.expandvars(raw_p)
+        if expanded and os.path.isfile(expanded):
+            return expanded
+    for exe_name in entry.get("exes", []):
+        found = shutil.which(exe_name)
+        if found and os.path.isfile(found):
+            return found
+        reg_path = _lookup_app_paths_windows(exe_name)
+        if reg_path:
+            return reg_path
+    return None
+
+
+def detectar_navegadores_disponiveis():
+    """Retorna os navegadores detectados no sistema + Padrão do Windows + Personalizado."""
+    itens = [
+        {"id": "default", "nome": "Padrão do Windows", "path": "", "disponivel": True}
+    ]
+    for entry in _BROWSER_CATALOG:
+        exe_path = _find_browser_exe_windows(entry)
+        if exe_path:
+            itens.append({
+                "id": entry["id"],
+                "nome": entry["nome"],
+                "path": exe_path,
+                "disponivel": True,
+            })
+    itens.append({
+        "id": "custom",
+        "nome": "Personalizado (.exe)...",
+        "path": "",
+        "disponivel": True,
+    })
+    return itens
+
+
+def abrir_link_navegador(url, browser_id="default", custom_path=""):
+    """Abre uma URL http/https no navegador escolhido sem depender do Edge App Mode."""
+    clean_url = str(url or "").strip().strip('"').strip("'")
+    if not re.match(r"^https?://", clean_url, flags=re.IGNORECASE):
+        return {"success": False, "error": "Apenas URLs http:// ou https:// são suportadas."}, 400
+
+    bid = str(browser_id or "default").strip().lower() or "default"
+    if bid == "default":
+        try:
+            if os.name == "nt":
+                os.startfile(clean_url)
+            else:
+                webbrowser.open(clean_url)
+            return {
+                "success": True,
+                "browser": "Padrão do Windows",
+                "path": "",
+                "url": clean_url,
+            }, 200
+        except Exception as e:
+            return {"success": False, "error": f"Falha ao abrir no navegador padrão: {e}"}, 500
+
+    if bid == "custom":
+        exe_path = os.path.expandvars(str(custom_path or "").strip().strip('"').strip("'"))
+        if not exe_path:
+            return {"success": False, "error": "Informe o caminho (.exe) do navegador personalizado."}, 400
+        if not exe_path.lower().endswith(".exe"):
+            return {"success": False, "error": "O navegador personalizado deve apontar para um arquivo .exe válido."}, 400
+        if not os.path.isfile(exe_path):
+            return {"success": False, "error": f"Executável não encontrado: {exe_path}"}, 404
+        nome_browser = os.path.basename(exe_path)
+    else:
+        entry = next((x for x in _BROWSER_CATALOG if x["id"] == bid), None)
+        if not entry:
+            return {"success": False, "error": f"Navegador desconhecido: {bid}"}, 400
+        exe_path = _find_browser_exe_windows(entry)
+        if not exe_path:
+            return {"success": False, "error": f"Navegador '{entry['nome']}' não foi encontrado nesta máquina."}, 404
+        nome_browser = entry["nome"]
+
+    try:
+        subprocess.Popen([exe_path, clean_url])
+        return {
+            "success": True,
+            "browser": nome_browser,
+            "path": exe_path,
+            "url": clean_url,
+        }, 200
+    except Exception as e:
+        return {"success": False, "error": f"Erro ao iniciar {nome_browser}: {e}"}, 500

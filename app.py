@@ -822,8 +822,9 @@ class CloudAssistantHandler(http.server.SimpleHTTPRequestHandler):
         elif clean_path == '/api/config':
             cfg = horas_service.load_horas_config()
             cfg['dbEngine'] = 'sqlite'
-            # Não expõe senha PSOffice na rota pública Cloud
+            # Não expõe senha PSOffice nem caminho local de navegador na rota pública Cloud
             cfg['psofficePass'] = ''
+            cfg['acessosBrowserCustomPath'] = ''
             self._send_json(cfg)
 
         elif self.path == '/icon.svg':

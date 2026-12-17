@@ -596,6 +596,16 @@
           <label>Senha PSOffice</label>
           <input type="password" id="cfgPsPass" class="form-control">
         </div>
+        <div class="form-group">
+          <label>🌐 Navegador dos Links (Aba Acessos)</label>
+          <select id="cfgAcessosBrowser" class="form-control" onchange="toggleCfgCustomBrowser()">
+            <option value="default">Padrão do Windows</option>
+          </select>
+        </div>
+        <div class="form-group" id="cfgAcessosBrowserCustomGroup" style="display:none;">
+          <label>Caminho do Navegador (.exe)</label>
+          <input type="text" id="cfgAcessosBrowserCustomPath" class="form-control" placeholder="C:\Caminho\Para\navegador.exe">
+        </div>
       </div>
       <div style="display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-top:10px;">
         <label style="display:flex; align-items:center; gap:6px; font-size:0.82rem; color:#facc15; cursor:pointer;">
@@ -899,11 +909,23 @@
         </div>
       </div>
       <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-        <input type="search" id="acessos-search" list="acessos-proj-list" oninput="renderAcessosDesktop()" placeholder="Filtrar projetos, rótulos ou endereços..." class="form-control" style="width:260px; padding:7px 10px; font-size:0.84rem;">
+        <div style="display:flex; align-items:center; gap:6px; background:#0f172a; border:1px solid var(--card-border); border-radius:8px; padding:4px 8px;">
+          <span style="font-size:0.76rem; color:#94a3b8; white-space:nowrap;">🌐 Abrir em:</span>
+          <select id="acessos-browser-select" onchange="onAcessosBrowserChange()" title="Escolha em qual navegador os links desta aba serão abertos" style="background:transparent; color:#f8fafc; border:none; font-size:0.8rem; font-weight:700; outline:none; cursor:pointer;">
+            <option value="default" style="background:#0f172a;">Padrão do Windows</option>
+          </select>
+        </div>
+        <input type="search" id="acessos-search" list="acessos-proj-list" oninput="renderAcessosDesktop()" placeholder="Filtrar projetos, rótulos ou endereços..." class="form-control" style="width:240px; padding:7px 10px; font-size:0.84rem;">
         <datalist id="acessos-proj-list"></datalist>
         <button type="button" class="h-btn h-btn-blue" onclick="abrirModalNovoAcesso()">➕ Novo Projeto</button>
         <button type="button" class="btn-icon" onclick="carregarAcessosDesktop()" title="Recarregar lista do ASSISTPE">🔄</button>
       </div>
+    </div>
+
+    <div id="acessos-custom-browser-bar" style="display:none; background:var(--card-bg); border:1px solid #0284c760; border-radius:10px; padding:10px 14px; margin-bottom:14px; align-items:center; gap:8px; flex-wrap:wrap;">
+      <span style="font-size:0.78rem; color:#38bdf8; font-weight:700; white-space:nowrap;">🧭 Executável personalizado (.exe):</span>
+      <input type="text" id="acessos-browser-custom-path" class="form-control" placeholder="Ex.: C:\Program Files\Google\Chrome\Application\chrome.exe" style="flex:1; min-width:240px; padding:6px 10px; font-size:0.82rem; font-family:monospace;">
+      <button type="button" class="h-btn h-btn-green" onclick="salvarCustomBrowserAcesso()" style="padding:6px 12px; font-size:0.78rem;">💾 Salvar caminho</button>
     </div>
 
     <div id="acessos-grid" style="display:grid; grid-template-columns:repeat(auto-fill, minmax(340px, 1fr)); gap:14px; align-items:start;"></div>
@@ -1114,6 +1136,7 @@
         activate('tab-btn-domains', 'section-domains');
         renderDomainsManagementUI();
         if (typeof carregarConfigHoras === 'function') carregarConfigHoras();
+        if (typeof carregarNavegadoresAcessos === 'function') carregarNavegadoresAcessos();
       } else if (tab === 'emails') {
         activate('tab-btn-emails', 'section-emails');
         if (typeof loadEmailsData === 'function') loadEmailsData();
@@ -2048,6 +2071,147 @@
     let acessosDesktopList = [];
     let acessosEditing = null; // { nome, draft: [{label, url}] }
     const acessosNotaTimers = {};
+    let acessosNavegadoresList = [];
+    let acessosBrowserAtual = 'default';
+    let acessosBrowserCustomPath = '';
+
+    function _syncAcessosBrowserUI() {
+      const selTop = document.getElementById('acessos-browser-select');
+      const selCfg = document.getElementById('cfgAcessosBrowser');
+      const barCustom = document.getElementById('acessos-custom-browser-bar');
+      const inTopCustom = document.getElementById('acessos-browser-custom-path');
+      const inCfgCustom = document.getElementById('cfgAcessosBrowserCustomPath');
+
+      if (acessosNavegadoresList.length > 0) {
+        const optsHtml = acessosNavegadoresList
+          .map(b => `<option value="${escAc(b.id)}" style="background:#0f172a;">${escAc(b.nome)}</option>`)
+          .join('');
+        if (selTop) selTop.innerHTML = optsHtml;
+        if (selCfg) selCfg.innerHTML = optsHtml;
+      }
+
+      const targetVal = acessosBrowserAtual || 'default';
+      if (selTop) {
+        if (!Array.from(selTop.options).some(o => o.value === targetVal)) selTop.value = 'default';
+        else selTop.value = targetVal;
+      }
+      if (selCfg) {
+        if (!Array.from(selCfg.options).some(o => o.value === targetVal)) selCfg.value = 'default';
+        else selCfg.value = targetVal;
+      }
+      if (inTopCustom && document.activeElement !== inTopCustom) {
+        inTopCustom.value = acessosBrowserCustomPath || '';
+      }
+      if (inCfgCustom && document.activeElement !== inCfgCustom) {
+        inCfgCustom.value = acessosBrowserCustomPath || '';
+      }
+      if (barCustom) {
+        barCustom.style.display = (selTop?.value === 'custom') ? 'flex' : 'none';
+      }
+      toggleCfgCustomBrowser();
+    }
+
+    function toggleCfgCustomBrowser() {
+      const selCfg = document.getElementById('cfgAcessosBrowser');
+      const grp = document.getElementById('cfgAcessosBrowserCustomGroup');
+      if (grp && selCfg) {
+        grp.style.display = (selCfg.value === 'custom') ? 'block' : 'none';
+      }
+    }
+
+    async function carregarNavegadoresAcessos() {
+      try {
+        const res = await fetch('/api/acessos/navegadores');
+        const data = await res.json();
+        if (data && Array.isArray(data.navegadores)) {
+          acessosNavegadoresList = data.navegadores;
+          acessosBrowserAtual = data.selecionado || 'default';
+          acessosBrowserCustomPath = data.customPath || '';
+          _syncAcessosBrowserUI();
+        }
+      } catch (e) {
+        console.warn('[Acessos] Erro ao carregar navegadores:', e);
+      }
+    }
+
+    async function _persistirBrowserAcessos(browserId, customPath) {
+      const res = await fetch('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          acessosBrowser: browserId,
+          acessosBrowserCustomPath: customPath || ''
+        })
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || !d.success) {
+        throw new Error(d.error || `Erro HTTP ${res.status}`);
+      }
+      acessosBrowserAtual = browserId;
+      acessosBrowserCustomPath = customPath || '';
+      _syncAcessosBrowserUI();
+    }
+
+    async function onAcessosBrowserChange() {
+      const selTop = document.getElementById('acessos-browser-select');
+      if (!selTop) return;
+      const chosen = selTop.value || 'default';
+      acessosBrowserAtual = chosen;
+      _syncAcessosBrowserUI();
+
+      if (chosen === 'custom' && !(acessosBrowserCustomPath || '').trim()) {
+        const inp = document.getElementById('acessos-browser-custom-path');
+        if (inp) inp.focus();
+        showToast('🧭 Informe o caminho do arquivo .exe e clique em Salvar caminho.');
+        return;
+      }
+
+      try {
+        await _persistirBrowserAcessos(chosen, acessosBrowserCustomPath);
+        const found = acessosNavegadoresList.find(b => b.id === chosen);
+        showToast(`🌐 Links abrirão em: ${found ? found.nome : chosen}`);
+      } catch (e) {
+        showToast('❌ Erro ao salvar navegador: ' + e.message);
+      }
+    }
+
+    async function salvarCustomBrowserAcesso() {
+      const inp = document.getElementById('acessos-browser-custom-path');
+      const customPath = (inp?.value || '').trim().replace(/^"|"$/g, '');
+      if (!customPath) {
+        showToast('⚠️ Informe o caminho completo do navegador (.exe).');
+        if (inp) inp.focus();
+        return;
+      }
+      try {
+        await _persistirBrowserAcessos('custom', customPath);
+        showToast('🌐 Navegador personalizado salvo!');
+      } catch (e) {
+        showToast('❌ Erro ao salvar navegador: ' + e.message);
+      }
+    }
+
+    async function abrirLinkAcesso(url) {
+      try {
+        const res = await fetch('/api/acessos/abrir-link', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            url,
+            browser: acessosBrowserAtual || 'default',
+            customPath: acessosBrowserCustomPath || ''
+          })
+        });
+        const j = await res.json().catch(() => ({}));
+        if (res.ok && j.success) {
+          showToast(`🌐 Abrindo em: ${j.browser || 'Navegador'}`);
+        } else {
+          showToast('❌ ' + (j.error || 'Erro ao abrir link no navegador escolhido'));
+        }
+      } catch (e) {
+        showToast('❌ Falha ao comunicar com o servidor local para abrir o link.');
+      }
+    }
 
     function escAc(s) {
       return String(s || '')
@@ -2069,6 +2233,7 @@
     }
 
     async function carregarAcessosDesktop() {
+      carregarNavegadoresAcessos();
       try {
         const res = await fetch('/api/acessos');
         const data = await res.json();
@@ -2454,6 +2619,11 @@
                 a.textContent = l.label || cleanUrl;
                 a.title = cleanUrl;
                 a.style.cssText = 'color:#38bdf8; text-decoration:none; font-weight:600;';
+                a.onclick = (ev) => {
+                  if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.button !== 0) return;
+                  ev.preventDefault();
+                  abrirLinkAcesso(cleanUrl);
+                };
                 pill.appendChild(a);
               } else {
                 const bLoc = document.createElement('button');
@@ -2509,6 +2679,7 @@
       window.addEventListener('focus', sendHeartbeat);
 
       if (typeof initHorasModule === 'function') initHorasModule();
+      carregarNavegadoresAcessos();
       await updateConnectionStatusBadge();
       await loadDominios();
       await loadTasks();

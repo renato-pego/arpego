@@ -1,5 +1,5 @@
-// ARPego - Service Worker Offline-First (v14 - Fechamento mensal ordem decrescente + total no topo)
-const CACHE_NAME = 'arpego-pwa-v14';
+// ARPego - Service Worker Offline-First (v15 - Seletor de navegador na aba Acessos)
+const CACHE_NAME = 'arpego-pwa-v15';
 const PRECACHE_ASSETS = [
   '/',
   '/painel',

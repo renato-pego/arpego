@@ -28,6 +28,8 @@ DEFAULT_CONFIG = {
     "psofficePass": "",
     "psofficeAutoSync": False,
     "psofficeVisualBrowser": True,
+    "acessosBrowser": "default",
+    "acessosBrowserCustomPath": "",
     "db": {
         "server": "localhost",
         "database": "ASSISTPE",
@@ -60,7 +62,7 @@ def save_horas_config(payload):
     current = load_horas_config()
     if not isinstance(payload, dict):
         return current
-    for key in ('nomeEmpresa', 'empresaFaturamento', 'psofficeUrl', 'psofficeUser', 'psofficePass'):
+    for key in ('nomeEmpresa', 'empresaFaturamento', 'psofficeUrl', 'psofficeUser', 'psofficePass', 'acessosBrowser', 'acessosBrowserCustomPath'):
         if key in payload and payload[key] is not None:
             current[key] = str(payload[key]).strip()
     if 'valorHoraBase' in payload and payload['valorHoraBase'] is not None:
